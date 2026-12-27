@@ -24,6 +24,10 @@
       if (read(area) === current) window[area].removeItem(key);
     } catch { /* A retained marker safely covers the next visit. */ }
   }
+  function retainForRestart(token) {
+    // Reuse the same ID so released peers stay visible. Never replace a newer request.
+    if (token && !read('localStorage')) remember('localStorage', token);
+  }
 
   function cover(token, publish = false) {
     current = token;
@@ -100,18 +104,18 @@
   window.addEventListener('storage', e => {
     if (e.key !== key) return;
     if (e.newValue) receive(e.newValue);
-    // A peer has released its own screen. While this one is still covered,
-    // retain the *same* request for a browser restart. Released peers ignore
-    // this token, and a newer hide request always takes precedence.
-    else if (current && e.oldValue === current && !read('localStorage')) remember('localStorage', current);
+    else if (e.oldValue === current) retainForRestart(current);
   });
   const reconcile = () => receive(read('localStorage'));
   window.addEventListener('pageshow', reconcile);
   window.addEventListener('focus', reconcile);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reconcile(); });
 
-  // This synchronous check precedes startup of the personal dashboard.
-  const initial = read('localStorage') || read('sessionStorage');
+  // A peer may have released its screen during reload, before our storage
+  // listener existed. Repair the missing marker before the first paint.
+  const pinned = read('sessionStorage');
+  retainForRestart(pinned);
+  const initial = read('localStorage') || pinned;
   document.body.hidden = false;
   receive(initial);
 })();

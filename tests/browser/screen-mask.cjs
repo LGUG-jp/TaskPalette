@@ -171,8 +171,7 @@ test('ブラウザーを終了するまで共有中のタブが残っていた�
   await assertMasked(await open(file,true));
 });
 
-test('通知用チャンネルが使えなくても同じ配布先だけに伝え、後から届く完了演出を覆う',async t=>{
-  const {open}=await profile(t,()=>{ window.BroadcastChannel=undefined; });
+async function serveApp(t){
   const allowed=new Set(require('../../scripts/package-inputs.json'));
   const server=require('node:http').createServer(async(req,res)=>{
     const file=req.url.replace(/^\/(?:TP|tp|other)\//,'')||'index.html';
@@ -183,7 +182,61 @@ test('通知用チャンネルが使えなくても同じ配布先だけに伝�
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
-  const url='http://127.0.0.1:'+server.address().port;
+  return 'http://127.0.0.1:'+server.address().port;
+}
+
+for(const hideAgain of [false,true]){
+  test('再読込中に別タブで解除してもブラウザー再起動後に目隠しが続く'+(hideAgain?'（新しい目隠しを優先）':''),async t=>{
+    const {open,launch}=await profile(t);
+    const url=(await serveApp(t))+'/TP/';
+    const peer=await open(url);
+    await peer.locator('.note textarea').fill('架空の共有メモ');await ready(peer);
+    await hide(peer);
+    const shared=await open(url,true);
+    await assertMasked(shared);
+    const token=p=>p.evaluate(()=>sessionStorage.getItem('TaskPalette-screen-mask:'+PaletteStore.scope()));
+    const original=await token(shared);
+    assert.ok(original);
+
+    // Hold the new document before it can listen for the peer's storage event.
+    const gate=Promise.withResolvers();
+    await shared.route('**/js/screen-mask.js',async route=>{
+      await gate.promise;await route.continue();
+    },{times:1});
+    let expected=original;
+    try{
+      await shared.reload({waitUntil:'commit'});
+      await shared.waitForFunction(()=>document.body?.hidden && typeof PaletteStore!=='undefined');
+      await release(peer);
+      if(hideAgain){
+        await hide(peer);
+        expected=await token(peer);
+        assert.ok(expected && expected!==original);
+      }
+    }finally{gate.resolve();}
+    await shared.waitForLoadState();await ready(shared);
+    await assertMasked(shared);
+    assert.equal(await shared.locator('#mask-warning').textContent(),'');
+    assert.equal(await shared.evaluate(()=>window.exposed),false);
+    assert.equal(await token(shared),expected);
+    assert.equal(await peer.locator('main').isVisible(),!hideAgain);
+
+    await launch();
+    const restarted=await open(url,true);
+    assert.equal(await token(restarted),expected,'restart must recover the same request without sessionStorage');
+    await assertMasked(restarted);
+    assert.equal(await restarted.evaluate(()=>window.exposed),false);
+    await release(restarted);
+    assert.equal(await restarted.locator('.note textarea').inputValue(),'架空の共有メモ');
+    await launch();
+    const visible=await open(url);
+    assert.ok(await visible.locator('main').isVisible());
+  });
+}
+
+test('通知用チャンネルが使えなくても同じ配布先だけに伝え、後から届く完了演出を覆う',async t=>{
+  const {open}=await profile(t,()=>{ window.BroadcastChannel=undefined; });
+  const url=await serveApp(t);
   const a=await open(url+'/TP/');
   await a.locator('#add input').fill('架空の通知');
   await a.locator('#add input').press('Enter');await ready(a);

@@ -241,7 +241,7 @@ const readCommittedGrowth = (() => {
   function dismissDialog(e) {
     if (storageOp) { e.preventDefault(); return; }
     // Use the same draft-preserving command as the visible Cancel button.
-    const cancel = $('#contents').querySelector('[data-editor-delete-cancel]');
+    const cancel = $('#contents').querySelector('[data-editor-cancel]');
     if (cancel) { e.preventDefault(); cancel.click(); }
   }
   dialog.addEventListener('cancel', dismissDialog);
@@ -398,16 +398,16 @@ const readCommittedGrowth = (() => {
     b.onclick = fn;
     return b;
   }
-  // Keep the actual editor nodes/closures while the delete confirmation is
-  // displayed. Cancelling deletion must not discard a draft or commit it.
-  function confirmEditorDelete(question, savedName, isLive, remove, onResume) {
+  // Detach the actual form during confirmation. Cancel and Escape restore its
+  // controls, validation messages and event handlers without saving a draft.
+  function confirmEditorAction({question, savedName, isLive, apply, onResume, discard = false}) {
     const box = $('#contents'), editorTitle = $('#title').textContent;
     const editorNodes = [...box.childNodes];
     const previousFocus = box.contains(document.activeElement) ? document.activeElement : null;
     const scrollTop = dialog.scrollTop;
     show(question, []);
     const actions = element('div', '', 'task-actions');
-    const cancel = button('キャンセル', () => {
+    const cancel = button(discard ? '編集に戻る' : 'キャンセル', () => {
       if (!dialog.open || !actions.isConnected) return;
       if (!isLive()) { dialog.close(); return; }
       show(editorTitle, []);
@@ -416,12 +416,15 @@ const readCommittedGrowth = (() => {
       dialog.scrollTop = scrollTop;
       (previousFocus?.isConnected ? previousFocus : box.querySelector('input'))?.focus({preventScroll:true});
     });
-    const del = button('削除する', () => {
-      if (dialog.open && actions.isConnected) remove();
+    const confirm = button(discard ? '破棄して進む' : '削除する', () => {
+      if (!dialog.open || !actions.isConnected) return;
+      if (!isLive()) { dialog.close(); return; }
+      // A scheduled release can invalidate a pending revival.
+      if (apply() === false) cancel.click();
     });
-    del.className = 'task-danger';
-    cancel.dataset.editorDeleteCancel = '';
-    actions.append(cancel, del);
+    confirm.className = 'task-danger';
+    cancel.dataset.editorCancel = '';
+    actions.append(cancel, confirm);
     box.replaceChildren(element('p', savedName), actions);
     cancel.focus();
   }
@@ -661,7 +664,7 @@ const readCommittedGrowth = (() => {
     el[prop] = (e) => (personal() ? fn(e) : mock?.call(el, e));
   }
   const order = (a, b) => a.order - b.order || a.id.localeCompare(b.id);
-  const tasks = taskControls({getDoc: () => doc, commit: () => { feedback.clearListAccents();rememberEvidence();mark();render(); }, button, confirmEditorDelete});
+  const tasks = taskControls({getDoc: () => doc, commit: () => { feedback.clearListAccents();rememberEvidence();mark();render(); }, button, confirmEditorAction});
   const countdowns=countdownControls({getDoc:()=>doc,commit:()=>{rememberEvidence();mark();render();},button});
   const history=historyControls({getDoc:()=>doc,commit:()=>{rememberEvidence();feedback.undo(doc);PaletteRoutines.sync(doc);mark();render();},button});
   const activity=activityControls({getDoc:()=>doc,button,back:()=>{ $('#guide').click();$('#activity-open')?.focus(); }});
@@ -671,7 +674,7 @@ const readCommittedGrowth = (() => {
     else feedback.clearListAccents();
     if(failure) feedback.clear();
     rememberEvidence();PaletteRoutines.sync(doc);mark();render();
-  },button,confirmEditorDelete});
+  },button,confirmEditorAction});
   function scheduleWake() {
     clearTimeout(wakeTimer);
     if (!personal() || !Number.isFinite(routineWakeAt)) return;

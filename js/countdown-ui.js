@@ -41,16 +41,31 @@ function countdownControls({getDoc,commit,button}) {
     return line;
   }
   function refreshList() {
+    const previous=dialog.open && body().querySelector('[data-countdown-view="list"]');
+    const hadFocus=previous && previous.contains(document.activeElement);
+    const selected=hadFocus && document.activeElement.dataset.planId;
+    const scroll=previous ? dialog.scrollTop : 0;
     const panel=view('すべての予定','list');
-    if(hidden()) { panel.append(element('p','予定は非表示です。表示するにはカードの目のボタンを押してください。')); return; }
+    if(hidden()) {
+      panel.append(element('p','予定は非表示です。表示するにはカードの目のボタンを押してください。'));
+      if(hadFocus) dialog.querySelector('form[method=dialog] button').focus();
+      return;
+    }
     const day=today(), {upcoming,past}=C.groups(getDoc(),day);
-    panel.append(button('＋ 予定を追加',()=>edit(null,true)));
+    panel.dataset.day=day;
+    const create=button('＋ 予定を追加',()=>edit(null,true));
+    panel.append(create);
     for(const [heading,items] of [['これからの予定',upcoming],['過去の予定',past]]) {
       const section=element('section','','plan-group');
       section.append(element('h3',heading+'（'+items.length+'件）'));
       if(!items.length) section.append(element('p','予定はありません。'));
       for(const item of items) section.append(row(item,day,true));
       panel.append(section);
+    }
+    dialog.scrollTop=scroll;
+    if(hadFocus) {
+      const plan=[...panel.querySelectorAll('[data-plan-id]')].find(node=>node.dataset.planId===selected);
+      (plan || create).focus({preventScroll:true});
     }
   }
   function render() {
@@ -76,7 +91,10 @@ function countdownControls({getDoc,commit,button}) {
     all.textContent='すべて表示（'+(upcoming.length+past.length)+'件）';
     if(!upcoming.length) box.append(element('p','これからの予定はありません。','plan-empty'));
     for(const item of upcoming.slice(0,5)) box.append(row(item,day,false));
-    if(dialog.open && body().firstElementChild?.dataset.countdownView==='list') refreshList();
+    // A plan edit leaves the list. While it stays open, only a new day or a
+    // mask change requires rebuilding its rows. Keep native focus and scroll.
+    const panel=body().firstElementChild;
+    if(dialog.open && panel?.dataset.countdownView==='list' && panel.dataset.day!==day) refreshList();
   }
   function edit(id=null,fromList=false) {
     if(hidden()) return;

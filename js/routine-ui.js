@@ -1,5 +1,5 @@
 // Personal routines UI; domain/date functions are shared by the preview, display and actions.
-function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
+function routineControls({ getDoc, commit, button, confirmEditorAction }) {
   const C = PaletteCalendar,
     R = PaletteRoutines,
     list = $('#routines'),
@@ -38,12 +38,35 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
       (waiting.hidden ? null : [...waiting.children].find((x) => x.dataset.itemId === id));
     (row?.querySelector(sel) || $('#new-routine')).focus();
   };
-  const move = (id, pos) => {
-    if (R.move(getDoc(), id, pos)) {
+  const move = (id, pos, at = now()) => {
+    if (R.move(getDoc(), id, pos, at)) {
       commit();
       focus(id);
     }
   };
+  function shift(id, delta) {
+    // Use one clock reading for both lists even at a release boundary.
+    const at = now();
+    const rows = R.list(getDoc(), at).active;
+    const index = rows.findIndex(({t}) => t.id === id);
+    if (index < 0 || !rows[index + delta]) {
+      refreshMove(rows);
+      return;
+    }
+    if (dialog.open) dialog.close();
+    move(id, index + delta, at);
+  }
+  function refreshMove(rows) {
+    if (!dialog.open) return;
+    const actions = $('#contents').querySelector('[data-move-routine]');
+    if (!actions) return;
+    const index = rows.findIndex(({t}) => t.id === actions.dataset.moveRoutine);
+    const previous = document.activeElement;
+    for (const control of actions.children)
+      control.disabled = index < 0 || !rows[index + Number(control.dataset.delta)];
+    if (actions.contains(previous) && previous.disabled)
+      (actions.querySelector('button:enabled') || dialog.querySelector('form[method=dialog] button')).focus();
+  }
   const bind = listReorder(list, active, move);
   function content(title) {
     show(title, []);
@@ -230,10 +253,33 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
     let refreshAction = () => {};
     if (old) {
       let op;
+      const editor = { isLive: () => live(id), onResume: refreshPreview };
+      function hasChanges() {
+        const spec = opts();
+        if (!name.value.trim() || !C.valid(spec)) return true;
+        // Use the same normalization as Save, including hidden schedule fields.
+        // An invalid draft (e.g. an overlong note) needs protection too.
+        try { return R.edit({ ...old }, name.value, { ...spec, note: note.value }); }
+        catch { return true; }
+      }
       const act = button('', () => {
-        dialog.close();
-        action(id, op);
-        focus(op === 'return' ? id : null, '.name');
+        const current = live(id), requested = op;
+        if (!current) { dialog.close(); return; }
+        const apply = () => {
+          // Do not silently turn a revival into a skip while the dialog is open.
+          if (R.describe(live(id)).active !== (requested === 'skip')) return false;
+          dialog.close();
+          action(id, requested);
+          focus(requested === 'return' ? id : null, '.name');
+        };
+        if (!hasChanges()) {
+          if (apply() === false) refreshPreview();
+          return;
+        }
+        confirmEditorAction({
+          ...editor, savedName: current.name, apply, discard: true,
+          question: '未保存の変更を破棄して「' + act.textContent + '」を実行しますか？'
+        });
       });
       refreshAction = () => {
         op = R.describe(live(id) || old).active ? 'skip' : 'return';
@@ -243,24 +289,13 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
       const del = button('削除…', () => {
         const current = live(id);
         if (!current) { dialog.close(); return; }
-        confirmEditorDelete('ルーチンを削除しますか？', current.name, () => live(id), () => {
-          const t = live(id);
-          if (t && R.remove(getDoc(), t, now())) commit();
-          dialog.close();
-          $('#new-routine').focus();
-        }, () => {
-          // Time may have passed during confirmation. Refresh derived
-          // status/preview only; retain inputs and the form's error message.
-          const message = err.textContent;
-          const errAnchor = err.previousElementSibling;
-          const invalidNote = note.hasAttribute('aria-invalid');
-          update();
-          if (message) {
-            errAnchor?.after(err);
-            err.textContent = message;
+        confirmEditorAction({
+          ...editor, question: 'ルーチンを削除しますか？', savedName: current.name,
+          apply() {
+            if (R.remove(getDoc(), live(id), now())) commit();
+            dialog.close();
+            $('#new-routine').focus();
           }
-          if (invalidNote) note.setAttribute('aria-invalid', 'true');
-          refreshAction();
         });
       });
       del.className = 'task-danger';
@@ -293,7 +328,7 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
     refreshOpenEditor = () => {
       // Recompute only derived content, preserving values, selection, focus
       // and any existing validation message. The editor may be detached in
-      // a delete confirmation or replaced by another dialog.
+      // a confirmation or replaced by another dialog.
       if (!dialog.open || !form.isConnected) return;
       const v = opts(), at = now(), midnight = new Date(at);
       midnight.setHours(24,0,0,0);
@@ -392,6 +427,7 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
   }
   function render() {
     const groups = R.list(getDoc());
+    refreshMove(groups.active);
     list.replaceChildren();
     waiting.replaceChildren();
     for (const { t, s } of groups.active) {
@@ -403,22 +439,18 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
       title.title = t.name + '／' + details(s);
       title.onclick = () => edit(t.id);
       const grip = button('⠿', () => {
-        const b = content('並び替え'),
-          a = active(),
-          ix = a.findIndex((x) => x.id === t.id),
-          actions = element('div', '', 'task-actions');
+        const b = content('並び替え'), actions = element('div', '', 'task-actions');
+        actions.dataset.moveRoutine = t.id;
         for (const [caption, delta] of [
           ['上へ', -1],
           ['下へ', 1],
         ]) {
-          const btn = button(caption, () => {
-            dialog.close();
-            move(t.id, ix + delta);
-          });
-          btn.disabled = !a[ix + delta];
+          const btn = button(caption, () => shift(t.id, delta));
+          btn.dataset.delta = delta;
           actions.append(btn);
         }
         b.append(element('p', t.name, 'task-dialog-name'), actions);
+        refreshMove(R.list(getDoc()).active);
       });
       grip.className = 'task-grip';
       grip.draggable = true;
@@ -427,7 +459,7 @@ function routineControls({ getDoc, commit, button, confirmEditorDelete }) {
       grip.onkeydown = (e) => {
         if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
           e.preventDefault();
-          move(t.id, active().findIndex((x) => x.id === t.id) + (e.key === 'ArrowUp' ? -1 : 1));
+          shift(t.id, e.key === 'ArrowUp' ? -1 : 1);
         }
       };
       bind(grip, row, t.id);

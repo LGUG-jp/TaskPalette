@@ -39,6 +39,9 @@ function historyControls({getDoc,commit,button}) {
     date.max=today;date.value=day;prev.disabled=day<=lower;next.disabled=day>=today;
     const entries=(!chosen && todayRows) || H.project(getDoc(),day,now,replay);
     summary.textContent=(chosen?'過去の完了':'今日の完了')+'　'+entries.length+'件'+(chosen?'（閲覧のみ）':'');
+    const focusedId=rows.contains(document.activeElement) && document.activeElement.dataset.completionId;
+    const scroll=dialog.scrollTop;
+    let refocus;
     const fragment=document.createDocumentFragment();
     for(const r of entries) {
       const li=element('li','','history-row');
@@ -63,12 +66,18 @@ function historyControls({getDoc,commit,button}) {
           date.focus({preventScroll:true});
         });
         undo.title=r.name+' の完了を取り消す';
+        undo.dataset.completionId=r.id;
+        if(r.id===focusedId) refocus=undo;
         li.append(undo);
       }
       fragment.append(li);
     }
     if(!entries.length) fragment.append(element('li','この日の完了はありません。','history-empty'));
     rows.replaceChildren(fragment);
+    if(focusedId) {
+      dialog.scrollTop=scroll;
+      (refocus || date).focus({preventScroll:true});
+    }
   }
   return {open,refresh};
 }

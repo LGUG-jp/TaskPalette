@@ -411,3 +411,172 @@ test('#82 JSON round-trip, failed save retry, history and sample separation', ()
   await modal.locator('.plan-form summary').click(); await click('音符');await click('保存');await stable();
   assert.equal(JSON.parse((await saved()).json).badgeFacts.filter(f=>f.kind==='icons').length,1);
 }));
+
+const focused = locator => locator.evaluate(node => node === document.activeElement);
+async function tabTo(p, target) {
+  for (let i=0; i<25; i++) {
+    await p.keyboard.press('Tab');
+    if (await focused(target)) return;
+  }
+  assert.fail('Tab did not reach the intended control');
+}
+
+for (const [direction, expected] of [
+  ['上へ', ['朝イチ','会議','資料','集計']],
+  ['下へ', ['朝イチ','資料','集計','会議']],
+]) test('#117 move one row '+direction+' from the new position after a release', () => withPage(async ({ p, modal, click, close, addRoutine, stable }) => {
+  await addRoutine('朝イチ','08:30');
+  for (const title of ['資料','会議','集計']) await addRoutine(title);
+  const grip=p.locator('#routines .entry').filter({hasText:'会議'}).locator('.task-grip');
+  const names=()=>p.locator('#routines .name').allTextContents();
+  await grip.click();
+  await p.clock.fastForward(60010);
+  assert.deepEqual(await names(),['朝イチ','資料','会議','集計']);
+  await click(direction);await stable();
+  assert.deepEqual(await names(),expected);
+  assert.ok(await focused(grip));
+  await p.reload();await stable();
+  assert.deepEqual(await names(),expected);
+  await grip.click();
+  assert.equal(await modal.getByRole('button',{name:'下へ'}).isDisabled(),direction==='下へ');
+  await close();
+}));
+
+test('#117 a former first row gains an enabled Up button while the dialog is open', () => withPage(async ({ p, modal, click, addRoutine }) => {
+  await addRoutine('朝イチ','08:30');await addRoutine('資料');
+  await p.locator('#routines .task-grip').click();
+  const up=modal.getByRole('button',{name:'上へ'});
+  assert.ok(await up.isDisabled());
+  await p.clock.fastForward(60010);
+  assert.ok(await up.isEnabled());
+  await click('上へ');
+  assert.deepEqual(await p.locator('#routines .name').allTextContents(),['資料','朝イチ']);
+}));
+
+test('#120 keyboard position follows the selected plan until the list becomes private', () => withPage(async ({ p, modal, addRoutine, stable }) => {
+  await addRoutine('朝イチ','08:30');
+  await p.setViewportSize({width:1280,height:640});
+  for (let i=0;i<16;i++) {
+    await p.locator('#new-countdown').click();
+    await modal.locator('#plan-form input[type=text]').fill('架空の予定'+i);
+    await modal.locator('.plan-submit').click();await stable();
+  }
+  await p.locator('#all').click();
+  const plans=modal.locator('[data-plan-id]');
+  const target=plans.nth(14);
+  await tabTo(p,target);
+  const id=await target.getAttribute('data-plan-id');
+  const y=await modal.evaluate(e=>e.scrollTop);
+  assert.ok(y>0);
+  await p.clock.fastForward(60010);
+  assert.ok(await focused(target));
+  assert.equal(await target.getAttribute('data-plan-id'),id);
+  assert.equal(await modal.evaluate(e=>e.scrollTop),y);
+  await p.keyboard.press('Tab');
+  assert.ok(await focused(plans.nth(15)));
+  await p.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{
+    storageArea:localStorage,key:'TaskPalette-pending-mask:'+PaletteStore.scope(),newValue:'qa'
+  })));
+  assert.equal(await plans.count(),0);
+  assert.doesNotMatch(await modal.innerText(),/架空の予定/);
+  assert.ok(await focused(modal.locator('form[method=dialog] button')));
+}));
+
+test('#120 keyboard focus stays on the same undo until the day changes', () => withPage(async ({ p, modal, addTask, addRoutine, stable }) => {
+  await addRoutine('朝イチ','08:30');
+  for (const title of ['資料','会議']) {
+    await addTask(title);await p.locator('#tasks .entry input').last().click();await stable();
+  }
+  await p.locator('#history').click();
+  const undo=modal.locator('.history-row button').last();
+  await tabTo(p,undo);
+  const title=await undo.getAttribute('title');
+  const y=await modal.evaluate(e=>e.scrollTop);
+  await p.clock.fastForward(60010);
+  assert.ok(await focused(undo));
+  assert.equal(await undo.getAttribute('title'),title);
+  assert.equal(await modal.evaluate(e=>e.scrollTop),y);
+  await p.clock.fastForward(16*60*60*1000);
+  await stable();
+  assert.equal(await modal.locator('.history-row button').count(),0);
+  assert.ok(await focused(modal.getByLabel('履歴の日付')));
+}));
+
+test('#121 defer, skip and revive protect unsaved notes and retain invalid input', () => withPage(async ({ p, modal, click, field, addTask, addRoutine, saved, stable }) => {
+  await addTask('資料');await addRoutine('会議');
+  await p.locator('#waiting').click();
+  for (const [selector,label,op] of [
+    ['#tasks .name','今日はしない','hide'],
+    ['#routines .name','今回はしない','skip'],
+    ['#routine-waiting .name','今すぐ復活','return'],
+  ]) {
+    const row=p.locator(selector);
+    const note=field('メモ（任意）');
+    await row.click();await note.fill('保存済み');await click('保存');await stable();
+    const before=await saved();
+    await row.click();
+    const invalid='あ'.repeat(5001);
+    await note.fill(invalid);await click('保存');
+    await click(label);
+    const resume=modal.getByRole('button',{name:'編集に戻る',exact:true});
+    assert.ok(await resume.isVisible());
+    assert.ok(await focused(resume));
+    await p.keyboard.press('Escape');
+    assert.equal(await note.inputValue(),invalid);
+    assert.equal(await note.getAttribute('aria-invalid'),'true');
+    assert.match(await modal.locator('.task-error').innerText(),/5,000/);
+    assert.ok(await focused(modal.getByRole('button',{name:label,exact:true})));
+    await note.fill('保存済み＋追記');
+    await click(label);await resume.click();
+    assert.equal(await note.inputValue(),'保存済み＋追記');
+    assert.deepEqual(await saved(),before);
+    await click(label);await click('破棄して進む');
+    assert.equal(await modal.count(),0);
+    const after=JSON.parse((await saved()).json);
+    const events=after.events.slice(JSON.parse(before.json).events.length);
+    assert.deepEqual(events.map(e=>e.op),[op]);
+    assert.equal(after.items.find(t=>t.id===events[0].target).note,'保存済み');
+  }
+}));
+
+test('#121 confirm only effective changes and recheck a pending revival when its time arrives', () => withPage(async ({ p, modal, click, field, addTask, addRoutine, saved }) => {
+  await addTask('資料');await addRoutine('朝イチ','08:30');
+  await p.locator('#tasks .name').click();
+  await field('締め切り（任意）').fill('2027-01-01');await click('今日はしない');await click('編集に戻る');
+  assert.equal(await field('締め切り（任意）').inputValue(),'2027-01-01');
+  await field('締め切り（任意）').fill('');await click('今日はしない');
+  assert.equal(await modal.count(),0);
+  await p.locator('#waiting').click();await p.locator('#routine-waiting .name').click();
+  await field('出現時刻').fill('09:00');await click('今すぐ復活');
+  await p.clock.fastForward(60010);await click('破棄して進む');
+  assert.equal(await field('出現時刻').inputValue(),'09:00');
+  assert.ok(await modal.getByRole('button',{name:'今回はしない'}).isVisible());
+  await field('出現時刻').fill('08:30');await click('今回はしない');
+  assert.equal(await modal.count(),0);
+  const d=JSON.parse((await saved()).json);
+  assert.equal(d.items.find(t=>t.kind==='routine').time,'08:30');
+  assert.deepEqual(d.events.filter(e=>['return','skip'].includes(e.op)).map(e=>e.op),['skip']);
+}));
+
+test('#121 revival uses one instant and a rejected model action keeps the draft',()=>withPage(async({p,modal,field,click,addRoutine,saved})=>{
+  await addRoutine('朝','08:30');
+  await p.locator('#waiting').click();
+  await p.locator('#routine-waiting .name').click();
+  await field('メモ（任意）').fill('下書き');
+  await click('今すぐ復活');
+  const before=await saved();
+  await p.clock.fastForward(59999);
+  await p.evaluate(()=>{
+    const revive=PaletteRoutines.revive;
+    PaletteRoutines.revive=(d,t,at)=>{
+      PaletteRoutines.revive=revive;
+      window.requestedAt=at?.getTime();
+      return revive(d,t,new Date('2026-12-22T08:30:00+09:00'));
+    };
+  });
+  await click('破棄して進む');
+  assert.equal(await modal.count(),1);
+  assert.equal(await p.evaluate(()=>window.requestedAt),Date.parse('2026-12-22T08:29:59.999+09:00'));
+  assert.equal(await field('メモ（任意）').inputValue(),'下書き');
+  assert.deepEqual(await saved(),before);
+}));

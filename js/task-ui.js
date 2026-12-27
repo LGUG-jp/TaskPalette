@@ -1,5 +1,5 @@
 // Personal task controls. Persist changes exclusively through the #5 controller.
-function taskControls({getDoc, commit, button, confirmEditorDelete}) {
+function taskControls({getDoc, commit, button, confirmEditorAction}) {
   const list = $('#tasks');
   const focusRow = (id, selector='.name') => {
     const row = [...list.children].find(r => r.dataset.itemId === id);
@@ -131,17 +131,29 @@ function taskControls({getDoc, commit, button, confirmEditorDelete}) {
     const del=button('削除…',()=>{
       const live=activeTask(id);
       if(!live){dialog.close();return;}
-      confirmEditorDelete('タスクを削除しますか？',live.t.name,()=>activeTask(id),()=>{
-        const current=activeTask(id);
-        if(!current){dialog.close();return;}
-        PaletteTasks.remove(current.doc,current.t);finish(id);
+      confirmEditorAction({
+        question:'タスクを削除しますか？',savedName:live.t.name,isLive:()=>activeTask(id),
+        apply(){
+          const current=activeTask(id);
+          PaletteTasks.remove(current.doc,current.t);finish(id);
+        }
       });
     });
     del.className='task-danger';
     actions.append(button('今日はしない',()=>{
       const live=activeTask(id);
       if(!live){dialog.close();return;}
-      PaletteData.action(live.doc,id,'hide');PaletteBadges.fact(live.doc,'defer');finish(id);
+      const defer=()=>{
+        const doc=getDoc();
+        PaletteData.action(doc,id,'hide');PaletteBadges.fact(doc,'defer');finish(id);
+      };
+      const changed=name.value.trim()!==oldName || due.validity.badInput || (due.value||null)!==oldDue ||
+        note.value!==oldNote || selectedProgress!==oldProgress || selectedWeight!==oldWeight;
+      if(!changed) { defer();return; }
+      confirmEditorAction({
+        question:'未保存の変更を破棄して「今日はしない」にしますか？',
+        savedName:live.t.name,isLive:()=>activeTask(id),apply:defer,discard:true
+      });
     }), del, save);
     form.append(err,actions);
     box.append(form);name.focus();

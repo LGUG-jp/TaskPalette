@@ -54,12 +54,11 @@ const PaletteTasks = (() => {
       if(e.op==='hide') hidden.set(e.target,e.day);
       if(e.op==='return') hidden.delete(e.target);
     }
-    let changed=false;
-    for(const t of d.items) if(t.kind==='task' && !t.deletedAt && hidden.has(t.id) && hidden.get(t.id)<today){
-      D.action(d,t.id,'return',now);changed=true;
-    }
-    if(changed) normalizeDuplicates(d,now);
-    return changed;
+    const returning=d.items.filter(t=>t.kind==='task' && !t.deletedAt && hidden.has(t.id) && hidden.get(t.id)<today);
+    if(!returning.length) return false;
+    D.returnTasks(d,returning,now);
+    normalizeDuplicates(d,now);
+    return true;
   }
   return {DUE_MIN,DUE_MAX,validDue,active,deadline,move,remove,returnTask,resume};
 })();

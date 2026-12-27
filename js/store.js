@@ -42,10 +42,11 @@ const PaletteStore = (() => {
             value = row ?? null;
             return;
           }
-          if ((row?.revision ?? null) !== expected)
-            throw Error(
-              '別タブで更新されました。未保存分をJSON退避してから再読込してください。',
-            );
+          if ((row?.revision ?? null) !== expected) {
+            const conflict = Error('別タブで更新されました。未保存分をJSON退避してから再読込してください。');
+            conflict.name = 'RevisionConflictError';
+            throw conflict;
+          }
           value = PaletteData.uid();
           table.put({ revision: value, json: next }, key);
         } catch (e) {

@@ -29,6 +29,8 @@ const readCommittedGrowth = (() => {
     saved = 0,
     savedBytes = 0,
     lastUserRevision = 0,
+    dailyRevision = -1,
+    deferredDay = null,
     writing = null,
     failure = '',
     candidate = null,
@@ -68,9 +70,13 @@ const readCommittedGrowth = (() => {
     if (e.target.closest?.('#tasks .task-grip, #routines .task-grip')) draggingRow=true;
   });
   function endDrag() {
-    if (draggingRow) { draggingRow=false; queueMicrotask(refreshPeer); }
+    if (!draggingRow) return;
+    draggingRow=false;
+    syncDashboardLock();
+    queueMicrotask(refreshPeer);
   }
-  document.addEventListener('drop',endDrag,true);
+  // Let the list process a real drop before blocking further input.
+  document.addEventListener('drop',endDrag);
   document.addEventListener('dragend',endDrag,true);
   // Capture identity, not text or a global row index. Never refocus a
   // different item's checkbox if the originally focused item was completed.
@@ -94,9 +100,49 @@ const readCommittedGrowth = (() => {
     channel = new BroadcastChannel('TaskPalette-completion:' + S.scope());
     channel.onmessage = e => { peerChange = true; peerReplacement ||= e.data==='restored'; refreshPeer(); };
   } catch { /* Reload still reads committed data if browser policy blocks the channel. */ }
+  function editing() {
+    return composingNote || dialog.open || PaletteWelcome.isOpen() || draggingRow;
+  }
+  // The pending automatic revision is replaceable, but is not yet saved.
+  // Keep the dashboard locked across modal dismissal and the asynchronous read.
+  function syncDashboardLock() {
+    const locked = !ready || !!storageOp || (deferredDay !== null && !draggingRow);
+    $('main').inert = $('header').inert = locked;
+  }
+  function clearDeferredDay() {
+    if (deferredDay === null) return;
+    deferredDay = null;
+    syncDashboardLock();
+    status();
+  }
   function canRefresh() {
-    return ready && readable && !corrupt && !storageOp && !failure && !writing && !unsaved() &&
-      !composingNote && !dialog.open && !PaletteWelcome.isOpen() && !draggingRow;
+    return ready && readable && !corrupt && !storageOp && !failure && !writing && (!unsaved() || revision===deferredDay) && !editing();
+  }
+  function adoptPeer(record,next,incomingReplacement) {
+    next.settings.privateMode ||= doc.settings.privateMode || !!readMask();
+    // A restored/replaced history must not inherit an in-flight celebration
+    // earned by the old dataset. Ordinary append-only peer edits may keep
+    // our pending local notice; they never enqueue another one.
+    const replacesHistory = incomingReplacement || next.events.length < doc.events.length ||
+      doc.events.some((event,i)=>event.id !== next.events[i]?.id);
+    if(replacesHistory) { levelNotices.clear(); shownHints.clear(); viewedHints.clear(); retryShownHints=false; quoteView.reset(); }
+    doc=next; rev=record.revision;savedBytes=D.byteLength(record.json);adoptBadges(doc);
+    if(seedEvidence(doc) || !doc.badgeAwards){quietThrough=revision+1;mark(false,true);}
+    if(doc.settings.showGrowth === false) levelNotices.clear();
+    else if(doc.settings.showGrowthHints === false) levelNotices.clearHints();
+    growth.accept(record.json, publishedTail = next.events.at(-1), true);
+    publishedVisible = next.settings.showGrowth !== false;
+    publishedGrowthPrefs = growthPrefs(next.settings);
+    rememberEvidence();
+    feedback.load(doc); published=feedback.checkpoint(); updateDay();
+    // A tip-only CAS conflict can be safely merged into the newly read
+    // document. Retry once; actual business edits still use the normal error.
+    if(!replacesHistory && retryShownHints) {
+      retryShownHints=false;
+      if(mergeShownHints()) markHintMetadata();
+    }
+    if(personal()) renderPreservingListFocus();
+    syncLevels();
   }
   async function refreshPeer() {
     if (!peerChange || peerRead || !canRefresh()) return;
@@ -107,39 +153,27 @@ const readCommittedGrowth = (() => {
     try {
       if (S.closed(db)) db = await S.open();
       const record = await S.read(db);
-      if (!record || record.revision===rev) return;
+      if (!record || record.revision===rev) {
+        if (version===deferredDay) throw Error('保存世代を確認できません。');
+        return;
+      }
       if (!canRefresh() || previous!==rev || version!==revision) { peerChange=true; peerReplacement ||= incomingReplacement; return; }
       const next=D.parse(record.json, { maxBytes: Infinity, maxImportBytes: Infinity });
-      next.settings.privateMode ||= doc.settings.privateMode || !!readMask();
-      // A restored/replaced history must not inherit an in-flight celebration
-      // earned by the old dataset. Ordinary append-only peer edits may keep
-      // our pending local notice; they never enqueue another one.
-      const replacesHistory = incomingReplacement || next.events.length < doc.events.length ||
-        doc.events.some((event,i)=>event.id !== next.events[i]?.id);
-      if(replacesHistory) { levelNotices.clear(); shownHints.clear(); viewedHints.clear(); retryShownHints=false; quoteView.reset(); }
-      doc=next; rev=record.revision;savedBytes=D.byteLength(record.json);adoptBadges(doc);
-      if(seedEvidence(doc) || !doc.badgeAwards){quietThrough=revision+1;mark(false,true);}
-      if(doc.settings.showGrowth === false) levelNotices.clear();
-      else if(doc.settings.showGrowthHints === false) levelNotices.clearHints();
-      growth.accept(record.json, publishedTail = next.events.at(-1), true);
-      publishedVisible = next.settings.showGrowth !== false;
-      publishedGrowthPrefs = growthPrefs(next.settings);
-      rememberEvidence();
-      feedback.load(doc); published=feedback.checkpoint(); updateDay();
-      // A tip-only CAS conflict can be safely merged into the newly read
-      // document. Retry once; actual business edits still use the normal error.
-      if(!replacesHistory && retryShownHints) {
-        retryShownHints=false;
-        if(mergeShownHints()) markHintMetadata();
+      if (version===deferredDay) {
+        saved=version;
+        clearDeferredDay();
       }
-      if(personal()) renderPreservingListFocus();
-      syncLevels();
+      adoptPeer(record,next,incomingReplacement);
     } catch {
       // Retain the notification, not the unverified document. Retry on the
       // next focus/timer/change; an unavailable store must not spin microtasks.
       peerChange=true;
       peerReplacement ||= incomingReplacement;
       retryOnNextWake=true;
+      if (version===deferredDay) {
+        failure='最新の保存内容を確認できません。画面の内容をJSONで退避し、再読込してください。';
+        clearDeferredDay();
+      }
     } finally {
       peerRead=false;
       if(!retryOnNextWake && peerChange && canRefresh()) queueMicrotask(refreshPeer);
@@ -231,7 +265,8 @@ const readCommittedGrowth = (() => {
   const closeButton = dialog.querySelector('form[method="dialog"] button');
   function lockStorage(op) {
     storageOp = op;
-    $('main').inert = $('header').inert = closeButton.disabled = !!op;
+    closeButton.disabled = !!op;
+    syncDashboardLock();
     if (op) dialog.setAttribute('closedby', 'none');
     else dialog.removeAttribute('closedby');
     if (!dialog.open) dialog.showModal();
@@ -256,7 +291,8 @@ const readCommittedGrowth = (() => {
   });
   function status() {
     const busyText = storageOp === 'restore' ? '復元中…' : '保存を再試行中…';
-    notice.textContent = !ready
+    const waiting = deferredDay !== null && !storageOp;
+    notice.textContent = waiting ? '更新確認中…' : !ready
       ? '読込中'
       : storageOp
         ? busyText
@@ -273,7 +309,7 @@ const readCommittedGrowth = (() => {
     notice.title = failure || (capacityWarning ? guidance : '端末内保存・JSONバックアップ');
     if ($('#store-status'))
       $('#store-status').textContent =
-        storageOp ? busyText : failure || (unsaved() ? '保存中…' : '端末内に保存済み');
+        waiting ? '画面を閉じると別タブの更新を確認します。' : storageOp ? busyText : failure || (unsaved() ? '保存中…' : '端末内に保存済み');
     const retry = $('#store-retry');
     if (retry) {
       retry.hidden = (!failure && storageOp !== 'retry') || corrupt;
@@ -283,6 +319,7 @@ const readCommittedGrowth = (() => {
   const mark = (debounce = false, passive = false) => {
     // Only a passive-only batch can consume the reserve. A pending user edit
     // must not acquire that allowance merely because the date also changes.
+    clearDeferredDay();
     revision++;
     if (!passive) lastUserRevision = revision;
     clearTimeout(noteTimer);
@@ -295,12 +332,14 @@ const readCommittedGrowth = (() => {
     clearTimeout(noteTimer);
     noteTimer = undefined;
     if (writing) return writing;
+    if (revision===deferredDay) return Promise.resolve();
     if (!readable || !db || failure || composingNote || saved === revision) {
       status();
       return Promise.resolve();
     }
     status();
     writing = (async () => {
+      let reconciledDay = false;
       while (saved !== revision && !failure && !composingNote) {
         const n = revision, nextFeedback = feedback.checkpoint();
         try {
@@ -362,12 +401,34 @@ const readCommittedGrowth = (() => {
           if(announce) badges.notify(fresh);
           if(n===revision) finishMask();
         } catch (e) {
+          const conflict=e.name==='RevisionConflictError';
+          // Only a clean, automatic day change is replaceable. Never retry
+          // our stale snapshot or replace a draft entered during the read.
+          if(conflict && n===dailyRevision && n===revision && lastUserRevision<=saved &&
+              !storageOp && !composingNote && !reconciledDay) {
+            if(editing()) {
+              // The usual close/drag handlers will pick up the new generation.
+              deferredDay=n;
+              syncDashboardLock();
+              peerChange=true;
+              break;
+            }
+            try {
+              const record=await S.read(db);
+              if(record && record.revision!==rev && n===revision && !storageOp && !editing()) {
+                const next=D.parse(record.json,{maxBytes:Infinity,maxImportBytes:Infinity});
+                reconciledDay=true;
+                saved=n;
+                adoptPeer(record,next,peerReplacement);
+                continue;
+              }
+            } catch { /* A failed reconciliation still needs the normal conflict warning. */ }
+          }
           if(n===metadataOnlyRevision && n===revision && !composingNote && !storageOp) {
             // No business data changed in this write. Preserve the shown ID
             // in memory and quietly reconcile a newer peer generation instead
             // of telling the user to abandon an unrelated unsaved document.
             saved=n;
-            const conflict=e.message?.includes('別タブで更新されました');
             if(conflict) {
               retryShownHints=!retriedShownHints;
               retriedShownHints=true;peerChange=true;
@@ -387,7 +448,7 @@ const readCommittedGrowth = (() => {
       writing = null;
       status();
       syncLevels();
-      if (!failure && !composingNote && saved !== revision && !noteTimer) flush();
+      if (!failure && !composingNote && saved !== revision && revision!==deferredDay && !noteTimer) flush();
       else refreshPeer();
     });
     return writing;
@@ -472,7 +533,35 @@ const readCommittedGrowth = (() => {
       shownCapacity = capacity;
       return capacity;
     }
-    const backupButton = button('セーブデータ(JSON)を保存', () => {
+    // A repeated backup can be read-only. It must still check the current
+    // generation, even if the dialog predates an edit in a different tab.
+    const backupButton = button('セーブデータ(JSON)を保存', async () => {
+      if (storageOp || backupButton.disabled) return;
+      if (readable && !corrupt && !failure) {
+        const active = () => dialog.open && backupButton.isConnected && !storageOp;
+        backupButton.disabled = true;
+        rescueButton.hidden = true;
+        try {
+          await flush();
+          if (!active() || failure) return;
+          if (S.closed(db)) db = await S.open();
+          const record = await S.read(db);
+          if (!active() || failure) return;
+          if ((record?.revision ?? null) !== rev) {
+            peerChange = true;
+            msg.textContent = '別タブで更新されたため、JSONは保存していません。この画面を閉じ、最新の内容を確認してから再度保存してください。';
+            return;
+          }
+        } catch {
+          if (active()) {
+            msg.textContent = '最新の保存内容を確認できません。必要な場合は、この画面のデータを退避してください。';
+            rescueButton.hidden = false;
+          }
+          return;
+        } finally {
+          backupButton.disabled = false;
+        }
+      }
       const previousCapacity = shownCapacity;
       const capacity = refreshBackupWarning();
       // If passive updates changed the capacity since the dialog opened,
@@ -493,7 +582,11 @@ const readCommittedGrowth = (() => {
       }
       download(D.exportJSON(doc));
     });
-    box.append(backupWarning, backupButton);
+    const rescueButton = button('画面内のデータを退避', () => {
+      if (!storageOp) download(D.exportJSON(doc), '-local');
+    });
+    rescueButton.hidden = true;
+    box.append(backupWarning, backupButton, rescueButton);
     refreshBackupWarning();
     if (corrupt)
       box.append(
@@ -596,6 +689,7 @@ const readCommittedGrowth = (() => {
         readable = true;
         corrupt = false;
         failure = '';
+        clearDeferredDay();
         saved = ++revision;
         if(hiddenDuringWrite) mark(false,true); // persist a concurrent hide without exposing a frame
         if (personal()) render();
@@ -628,16 +722,16 @@ const readCommittedGrowth = (() => {
         const result = D.parse(await file.text());
         if (token !== seq || !input.isConnected || input.disabled) return;
         candidate = result;
-        const n = (k) => result.items.filter((x) => x.kind === k).length;
+        const n = (k) => result.items.filter((x) => x.kind === k && !x.deletedAt).length;
         preview.textContent =
-          '現在の全データ（メモ・履歴・設定を含む）を置換します。タスク ' +
+          '現在の全データ（メモ・履歴・設定を含む）を置換します。削除済みを除く件数は、タスク ' +
           n('task') +
-          '、ルーチン ' +
+          '件、ルーチン ' +
           n('routine') +
-          '、予定 ' +
+          '件、予定 ' +
           n('countdown') +
-          '、メモ ' +
-          result.note.length +
+          '件です。完了・非表示のタスク、待機中のルーチン、過去の予定も含みます。付箋メモ ' +
+          D.itemNoteLength(result.note) +
           '文字、履歴 ' +
           result.events.length +
           '件。閉じると取り消します。' +
@@ -951,8 +1045,7 @@ const readCommittedGrowth = (() => {
   });
   let displayedDay, checkedDay, checkedDoc;
   async function init() {
-    document.querySelector('main').inert = true;
-    document.querySelector('header').inert = true;
+    syncDashboardLock();
     try {
       db = await S.open();
       const record = await S.read(db);
@@ -993,8 +1086,7 @@ const readCommittedGrowth = (() => {
     }
     render();
     status();
-    document.querySelector('main').inert = false;
-    document.querySelector('header').inert = false;
+    syncDashboardLock();
     initialBadgeRender=false;
     PaletteWelcome.maybeAutoOpen();
   }
@@ -1003,7 +1095,10 @@ const readCommittedGrowth = (() => {
     if (day === checkedDay && doc === checkedDoc) return false;
     const restored = PaletteTasks.resume(doc, now);
     const synced=PaletteRoutines.sync(doc,now);
-    if (D.visit(doc, now) || restored || synced) mark(false,true);
+    if (D.visit(doc, now) || restored || synced) {
+      if (!unsaved()) dailyRevision = revision + 1;
+      mark(false,true);
+    }
     checkedDay = day;
     checkedDoc = doc;
     const refresh = displayedDay !== day || restored || synced;

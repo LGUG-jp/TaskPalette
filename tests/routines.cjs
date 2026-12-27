@@ -474,3 +474,53 @@ test('routine note-only edit keeps schedule, waiting state, XP, and badges uncha
  assert.ok(t.deletedAt);
  assert.deepEqual(D.parse(JSON.stringify(d)),d);
 });
+
+test('#114 undoing an advance preserves a catch-up or holiday group across reloads', () => {
+  const H = require('../js/history-model.js'), G = require('../js/growth-model.js');
+  const F = require('../js/completion-model.js');
+  for (const [start,day,mode,expected] of [
+    ['2026-12-21','2026-12-22','none','2026-12-24'],
+    ['2026-12-25','2026-12-25','before','2026-12-29'],
+    ['2026-09-19','2026-09-24','after','2026-09-26'],
+  ]) for (const first of ['complete','skip']) {
+    const now=date(day+'T10:00');
+    let d=D.empty(), t=R.add(d,'日報',{...C.defaults(),time:'08:30',holidayMode:mode},date(start+'T10:00'));
+    function take(op) {
+      assert.ok(R.take(d,t,op,now));
+      if(op==='complete') F.record(d,d.events.at(-1).id,()=>0.5);
+      R.sync(d,now);
+    }
+    take(first);
+    const advance=R.describe(t,now).origin;
+    assert.ok(R.revive(d,t,now));
+    take('complete');
+    const xp=G.project(d).totalXP, count=D.completed(d).length;
+    assert.equal(R.describe(t,now).origin,expected);
+    for(let i=0;i<2;i++) {
+      d=D.parse(D.exportJSON(d));t=d.items[0];
+      assert.ok(H.undo(d,d.events.at(-1).id,now));
+      assert.equal(t.armed,advance);
+      take('complete');
+      assert.equal(R.describe(t,now).origin,expected,mode+' after '+first);
+      assert.equal(R.describe(t,now).active,false);
+      assert.equal(d.events.at(-1).celebration.draw,null);
+      assert.equal(G.project(d).totalXP,xp);
+      assert.equal(D.completed(d).length,count);
+    }
+  }
+});
+
+test('#114 first advance undo retains the pre-registration weekend exclusion',()=>{
+  const at=date('2026-12-27T10:00'), d=D.empty();
+  const t=R.add(d,'日報',{...C.defaults(),time:'08:30',holidayMode:'before',holidays:false},at);
+  assert.equal(R.describe(t,at).origin,'2026-12-28');
+  assert.ok(R.revive(d,t,at));
+  assert.ok(R.take(d,t,'complete',at));
+  assert.ok(R.undo(d,t,at));
+  assert.equal(t.through,'2026-12-27');
+  assert.ok(R.take(d,t,'complete',at));
+  const copy=D.parse(D.exportJSON(d)), next=R.describe(copy.items[0],at);
+  assert.equal(next.origin,'2026-12-29');
+  assert.equal(next.active,false);
+  assert.equal(D.completed(copy).length,1);
+});

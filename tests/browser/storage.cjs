@@ -287,6 +287,178 @@ async function capacityRoundTrip(url, errors) {
   } finally {await browser.close();}
 }
 
+// Exercise real IndexedDB and two independent copies of the app. Hold only
+// the first midnight write so both tabs start from the same revision.
+async function storageReview(url, errors) {
+  const browser = await chromium.launch({executablePath:exe, args:['--no-sandbox','--disable-dev-shm-usage']});
+  try {
+    const context = await browser.newContext({offline:url.startsWith('file:'),timezoneId:'Asia/Tokyo',locale:'ja-JP'});
+    const open = async () => {
+      const p=await context.newPage();
+      p.setDefaultTimeout(6000);
+      p.on('pageerror',e=>errors.push(String(e)));
+      await p.clock.setFixedTime(new Date('2026-12-22T23:55:00+09:00'));
+      await p.goto(url);await stable(p);
+      if(await p.locator('#welcome-start').isVisible()) await p.locator('#welcome-start').click();
+      return p;
+    };
+    const stored = p=>p.evaluate(async()=>{
+      const db=await PaletteStore.open();
+      try {return await PaletteStore.read(db);} finally {db.close();}
+    });
+    const a=await open();
+    const add=async (p,name)=>{
+      await p.fill('#add input',name);await p.locator('#add input').press('Enter');await stable(p);
+    };
+    await add(a,'旧タイトル');
+    await a.fill('.note textarea','旧付箋');await stable(a);
+    await a.locator('#storage').click();await readBackup(a);await closeDialog(a);await stable(a);
+    const b=await open();
+    // #115: even a second backup that earns no new badge must check the
+    // generation at click time, including changes made with the dialog open.
+    await b.locator('#storage').click();
+    await a.locator('#tasks .name').click();
+    await a.fill('.task-editor input[type=text]','新タイトル');
+    await a.fill('.task-editor .item-note','新しい個別メモ');
+    await a.locator('.task-save').click();await stable(a);
+    await a.fill('.note textarea','新付箋');await stable(a);
+    const current=await stored(a);
+    let downloads=0;
+    b.on('download',()=>downloads++);
+    await b.getByText('セーブデータ(JSON)を保存',{exact:true}).click();
+    await b.locator('#store-status').filter({hasText:'別タブで更新'}).waitFor();
+    assert.equal(downloads,0);
+    await closeDialog(b);
+    await b.waitForFunction(()=>document.querySelector('.note textarea').value==='新付箋');
+    await b.locator('#storage').click();
+    assert.deepEqual(await readBackup(b),JSON.parse(current.json));
+    await closeDialog(b);
+    assert.equal(downloads,1);
+
+    // A failed generation check must leave an explicit emergency export.
+    await b.locator('#storage').click();
+    await b.evaluate(()=>{
+      const read=PaletteStore.read;
+      PaletteStore.read=async()=>{PaletteStore.read=read;throw Error('QA read failure');};
+    });
+    await b.getByText('セーブデータ(JSON)を保存',{exact:true}).click();
+    await b.locator('#store-status').filter({hasText:'確認できません'}).waitFor();
+    assert.equal(downloads,1);
+    assert.deepEqual(JSON.parse(await download(b,'画面内のデータを退避')),JSON.parse(current.json));
+    await closeDialog(b);
+
+    // #119: selection, replacement of the candidate and cancellation are read-only.
+    const candidate=await a.evaluate(()=>{
+      const d=PaletteData.empty();d.note='🐤';
+      for(const kind of ['task','routine','countdown']){
+        const t=PaletteData.create(d,kind,'非表示の架空予定');
+        if(kind==='task') PaletteData.action(d,t.id,'hide');
+        t.deletedAt=t.updated;
+      }
+      d.settings.privateMode=true;
+      return d;
+    });
+    await load(a,candidate);
+    const preview=a.locator('#contents [role=status]').filter({hasText:'現在の全データ'});
+    await preview.waitFor();
+    assert.match(await preview.innerText(),/タスク 0件、ルーチン 0件、予定 0件/);
+    assert.match(await preview.innerText(),/付箋メモ 1文字/);
+    assert.doesNotMatch(await preview.innerText(),/非表示の架空予定/);
+    await a.locator('input[type=file]').setInputFiles({name:'before.json',mimeType:'application/json',buffer:Buffer.from(current.json)});
+    await preview.filter({hasText:'タスク 1件'}).waitFor();
+    await closeDialog(a);assert.deepEqual(await stored(a),current);
+
+    // #116: no user write in flight. The losing tab must adopt the winner's
+    // visit and return event, then accept a fresh user change of its own.
+    await a.locator('#tasks .name').click();
+    await a.getByRole('button',{name:'今日はしない'}).click();await stable(a);
+    await b.waitForFunction(()=>document.querySelector('#hidden-list').textContent.includes('1件'));
+    await b.evaluate(()=>{
+      const write=PaletteStore.write;
+      window.dayWrites=0;
+      PaletteStore.write=async(...args)=>{
+        window.dayWrites++;
+        if(window.dayWrites===1) await new Promise(resolve=>{window.releaseMidnight=resolve;});
+        return write(...args);
+      };
+    });
+    const advance=async (p,date)=>{
+      await p.clock.setFixedTime(new Date(date+'T00:01:00+09:00'));
+      await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+    };
+    await advance(b,'2026-12-23');await b.waitForFunction(()=>!!window.releaseMidnight);
+    await advance(a,'2026-12-23');await stable(a);
+    await b.evaluate(()=>window.releaseMidnight());
+    await stable(b);
+    assert.equal(await b.evaluate(()=>window.dayWrites),1);
+    assert.equal(await b.locator('#tasks .name').textContent(),'新タイトル');
+    assert.equal(await b.evaluate(()=>readCommittedGrowth().dailyXP['2026-12-23']),5);
+    await add(b,'翌日の追記');
+    const d=JSON.parse((await stored(b)).json);
+    assert.equal(d.events.filter(e=>e.op==='visit' && e.day==='2026-12-23').length,1);
+    assert.equal(d.events.filter(e=>e.op==='return').length,1);
+    assert.equal(d.items.at(-1).name,'翌日の追記');
+
+    for (const [route,day] of [['history','2026-12-24'],['restore','2026-12-25'],['drag','2026-12-26']]) {
+      // Pause the deferred read after each gesture. No new edit may use
+      // yesterday's generation while the winning document is in transit.
+      await a.reload();await stable(a);
+      if (route==='history') await b.locator('#history').click();
+      if (route==='restore') await load(b,d);
+      if (route==='drag') await b.locator('#tasks .task-grip').first().evaluate(grip=>{
+        grip.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:new DataTransfer()}));
+      });
+      await b.evaluate(()=>{window.dayWrites=0;delete window.releaseMidnight;delete window.releaseRead;});
+      await advance(b,day);await b.waitForFunction(()=>!!window.releaseMidnight);
+      await advance(a,day);await stable(a);
+      await b.evaluate(()=>{
+        const read=PaletteStore.read;
+        PaletteStore.read=async db=>{
+          PaletteStore.read=read;
+          await new Promise(resolve=>{window.releaseRead=resolve;});
+          return read(db);
+        };
+        window.releaseMidnight();
+      });
+      await b.waitForFunction(()=>document.querySelector('#storage').textContent!=='保存中…');
+      if (route==='restore') {
+        await b.getByText('全件を置き換える',{exact:true}).click();
+        await b.getByText(/復元しませんでした。.*別タブ/).waitFor();
+      }
+      if (route==='drag') {
+        assert.equal(await b.locator('main').evaluate(el=>el.inert),false);
+        await b.evaluate(()=>document.dispatchEvent(new DragEvent('dragend')));
+      } else await closeDialog(b);
+      await b.waitForFunction(()=>!!window.releaseRead);
+      const locked=await b.evaluate(()=>['main','header'].every(s=>document.querySelector(s).inert));
+      assert.ok(locked,route);
+      assert.notEqual(await b.locator('#storage').textContent(),'セーブ・ロード');
+      const immediate=add(b,route+'直後の追記');
+      await b.evaluate(()=>window.releaseRead());
+      await immediate;
+      const refreshed=JSON.parse((await stored(b)).json);
+      assert.equal(refreshed.items.at(-1).name,route+'直後の追記');
+      assert.equal(refreshed.events.filter(e=>e.op==='visit' && e.day===day).length,1);
+    }
+
+    // Repeat with a real input arriving while the daily write is pending.
+    // It must survive in the losing tab without overwriting the winner.
+    await a.reload();await stable(a);
+    await b.evaluate(()=>{window.dayWrites=0;delete window.releaseMidnight;});
+    await advance(b,'2026-12-27');await b.waitForFunction(()=>!!window.releaseMidnight);
+    await b.fill('.note textarea','未保存の追記');
+    await advance(a,'2026-12-27');await stable(a);
+    await b.evaluate(()=>window.releaseMidnight());
+    await b.getByText('未保存・対処',{exact:true}).waitFor();
+    assert.equal(await b.locator('.note textarea').inputValue(),'未保存の追記');
+    assert.equal(JSON.parse((await stored(a)).json).note,'新付箋');
+    await b.locator('#storage').click();
+    assert.equal((await readBackup(b)).note,'未保存の追記');
+    assert.equal(await b.evaluate(()=>window.dayWrites),1);
+    console.log('PASS #115 #116 #119: backup, preview and concurrent rollover',new URL(url).protocol);
+  } finally {await browser.close();}
+}
+
 async function main() {
   let ctx;
   let server;
@@ -715,6 +887,7 @@ async function main() {
     await h2.getByText('未保存・対処', { exact: true }).waitFor();
     assert.equal(await h2.locator('.note textarea').inputValue(), '後');
     await capacityRoundTrip(httpUrl,errors);
+    for(const entry of [root,httpUrl]) await storageReview(entry,errors);
     assert.deepEqual(errors, []);
     console.log(
       'PASS file/API・プロセス再起動、HTTP/HTTPS復元、完了取消、別タブ競合、再読込・設定・履歴・メモ、全種登録/移行、未知版拒否',

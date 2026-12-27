@@ -70,9 +70,13 @@ const readCommittedGrowth = (() => {
     if (e.target.closest?.('#tasks .task-grip, #routines .task-grip')) draggingRow=true;
   });
   function endDrag() {
-    if (draggingRow) { draggingRow=false; queueMicrotask(refreshPeer); }
+    if (!draggingRow) return;
+    draggingRow=false;
+    syncDashboardLock();
+    queueMicrotask(refreshPeer);
   }
-  document.addEventListener('drop',endDrag,true);
+  // Let the list process a real drop before blocking further input.
+  document.addEventListener('drop',endDrag);
   document.addEventListener('dragend',endDrag,true);
   // Capture identity, not text or a global row index. Never refocus a
   // different item's checkbox if the originally focused item was completed.
@@ -101,10 +105,14 @@ const readCommittedGrowth = (() => {
   }
   // The pending automatic revision is replaceable, but is not yet saved.
   // Keep the dashboard locked across modal dismissal and the asynchronous read.
+  function syncDashboardLock() {
+    const locked = !ready || !!storageOp || (deferredDay !== null && !draggingRow);
+    $('main').inert = $('header').inert = locked;
+  }
   function clearDeferredDay() {
     if (deferredDay === null) return;
     deferredDay = null;
-    if (!storageOp) $('main').inert = $('header').inert = false;
+    syncDashboardLock();
     status();
   }
   function canRefresh() {
@@ -257,7 +265,8 @@ const readCommittedGrowth = (() => {
   const closeButton = dialog.querySelector('form[method="dialog"] button');
   function lockStorage(op) {
     storageOp = op;
-    $('main').inert = $('header').inert = closeButton.disabled = !!op;
+    closeButton.disabled = !!op;
+    syncDashboardLock();
     if (op) dialog.setAttribute('closedby', 'none');
     else dialog.removeAttribute('closedby');
     if (!dialog.open) dialog.showModal();
@@ -400,7 +409,7 @@ const readCommittedGrowth = (() => {
             if(editing()) {
               // The usual close/drag handlers will pick up the new generation.
               deferredDay=n;
-              if (dialog.open || PaletteWelcome.isOpen()) $('main').inert = $('header').inert = true;
+              syncDashboardLock();
               peerChange=true;
               break;
             }
@@ -1036,8 +1045,7 @@ const readCommittedGrowth = (() => {
   });
   let displayedDay, checkedDay, checkedDoc;
   async function init() {
-    document.querySelector('main').inert = true;
-    document.querySelector('header').inert = true;
+    syncDashboardLock();
     try {
       db = await S.open();
       const record = await S.read(db);
@@ -1078,8 +1086,7 @@ const readCommittedGrowth = (() => {
     }
     render();
     status();
-    document.querySelector('main').inert = false;
-    document.querySelector('header').inert = false;
+    syncDashboardLock();
     initialBadgeRender=false;
     PaletteWelcome.maybeAutoOpen();
   }

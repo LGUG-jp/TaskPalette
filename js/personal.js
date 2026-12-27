@@ -30,6 +30,7 @@ const readCommittedGrowth = (() => {
     savedBytes = 0,
     lastUserRevision = 0,
     dailyRevision = -1,
+    deferredDay = null,
     writing = null,
     failure = '',
     candidate = null,
@@ -98,8 +99,16 @@ const readCommittedGrowth = (() => {
   function editing() {
     return composingNote || dialog.open || PaletteWelcome.isOpen() || draggingRow;
   }
+  // The pending automatic revision is replaceable, but is not yet saved.
+  // Keep the dashboard locked across modal dismissal and the asynchronous read.
+  function clearDeferredDay() {
+    if (deferredDay === null) return;
+    deferredDay = null;
+    if (!storageOp) $('main').inert = $('header').inert = false;
+    status();
+  }
   function canRefresh() {
-    return ready && readable && !corrupt && !storageOp && !failure && !writing && !unsaved() && !editing();
+    return ready && readable && !corrupt && !storageOp && !failure && !writing && (!unsaved() || revision===deferredDay) && !editing();
   }
   function adoptPeer(record,next,incomingReplacement) {
     next.settings.privateMode ||= doc.settings.privateMode || !!readMask();
@@ -136,9 +145,16 @@ const readCommittedGrowth = (() => {
     try {
       if (S.closed(db)) db = await S.open();
       const record = await S.read(db);
-      if (!record || record.revision===rev) return;
+      if (!record || record.revision===rev) {
+        if (version===deferredDay) throw Error('保存世代を確認できません。');
+        return;
+      }
       if (!canRefresh() || previous!==rev || version!==revision) { peerChange=true; peerReplacement ||= incomingReplacement; return; }
       const next=D.parse(record.json, { maxBytes: Infinity, maxImportBytes: Infinity });
+      if (version===deferredDay) {
+        saved=version;
+        clearDeferredDay();
+      }
       adoptPeer(record,next,incomingReplacement);
     } catch {
       // Retain the notification, not the unverified document. Retry on the
@@ -146,6 +162,10 @@ const readCommittedGrowth = (() => {
       peerChange=true;
       peerReplacement ||= incomingReplacement;
       retryOnNextWake=true;
+      if (version===deferredDay) {
+        failure='最新の保存内容を確認できません。画面の内容をJSONで退避し、再読込してください。';
+        clearDeferredDay();
+      }
     } finally {
       peerRead=false;
       if(!retryOnNextWake && peerChange && canRefresh()) queueMicrotask(refreshPeer);
@@ -262,7 +282,8 @@ const readCommittedGrowth = (() => {
   });
   function status() {
     const busyText = storageOp === 'restore' ? '復元中…' : '保存を再試行中…';
-    notice.textContent = !ready
+    const waiting = deferredDay !== null && !storageOp;
+    notice.textContent = waiting ? '更新確認中…' : !ready
       ? '読込中'
       : storageOp
         ? busyText
@@ -279,7 +300,7 @@ const readCommittedGrowth = (() => {
     notice.title = failure || (capacityWarning ? guidance : '端末内保存・JSONバックアップ');
     if ($('#store-status'))
       $('#store-status').textContent =
-        storageOp ? busyText : failure || (unsaved() ? '保存中…' : '端末内に保存済み');
+        waiting ? '画面を閉じると別タブの更新を確認します。' : storageOp ? busyText : failure || (unsaved() ? '保存中…' : '端末内に保存済み');
     const retry = $('#store-retry');
     if (retry) {
       retry.hidden = (!failure && storageOp !== 'retry') || corrupt;
@@ -289,6 +310,7 @@ const readCommittedGrowth = (() => {
   const mark = (debounce = false, passive = false) => {
     // Only a passive-only batch can consume the reserve. A pending user edit
     // must not acquire that allowance merely because the date also changes.
+    clearDeferredDay();
     revision++;
     if (!passive) lastUserRevision = revision;
     clearTimeout(noteTimer);
@@ -301,6 +323,7 @@ const readCommittedGrowth = (() => {
     clearTimeout(noteTimer);
     noteTimer = undefined;
     if (writing) return writing;
+    if (revision===deferredDay) return Promise.resolve();
     if (!readable || !db || failure || composingNote || saved === revision) {
       status();
       return Promise.resolve();
@@ -376,9 +399,10 @@ const readCommittedGrowth = (() => {
               !storageOp && !composingNote && !reconciledDay) {
             if(editing()) {
               // The usual close/drag handlers will pick up the new generation.
-              saved=n;
+              deferredDay=n;
+              if (dialog.open || PaletteWelcome.isOpen()) $('main').inert = $('header').inert = true;
               peerChange=true;
-              continue;
+              break;
             }
             try {
               const record=await S.read(db);
@@ -415,7 +439,7 @@ const readCommittedGrowth = (() => {
       writing = null;
       status();
       syncLevels();
-      if (!failure && !composingNote && saved !== revision && !noteTimer) flush();
+      if (!failure && !composingNote && saved !== revision && revision!==deferredDay && !noteTimer) flush();
       else refreshPeer();
     });
     return writing;
@@ -656,6 +680,7 @@ const readCommittedGrowth = (() => {
         readable = true;
         corrupt = false;
         failure = '';
+        clearDeferredDay();
         saved = ++revision;
         if(hiddenDuringWrite) mark(false,true); // persist a concurrent hide without exposing a frame
         if (personal()) render();

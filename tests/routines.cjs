@@ -509,3 +509,18 @@ test('#114 undoing an advance preserves a catch-up or holiday group across reloa
     }
   }
 });
+
+test('#114 first advance undo retains the pre-registration weekend exclusion',()=>{
+  const at=date('2026-12-27T10:00'), d=D.empty();
+  const t=R.add(d,'日報',{...C.defaults(),time:'08:30',holidayMode:'before',holidays:false},at);
+  assert.equal(R.describe(t,at).origin,'2026-12-28');
+  assert.ok(R.revive(d,t,at));
+  assert.ok(R.take(d,t,'complete',at));
+  assert.ok(R.undo(d,t,at));
+  assert.equal(t.through,'2026-12-27');
+  assert.ok(R.take(d,t,'complete',at));
+  const copy=D.parse(D.exportJSON(d)), next=R.describe(copy.items[0],at);
+  assert.equal(next.origin,'2026-12-29');
+  assert.equal(next.active,false);
+  assert.equal(D.completed(copy).length,1);
+});

@@ -217,7 +217,11 @@ const PaletteRoutines = (() => {
     // only logged its first date. An isolated reservation from another cadence
     // makes no such guarantee about the dates before it.
     const origin = eventOrigin(prev);
-    if (maxThrough && maxThrough < origin && t.through >= origin && !held(t, origin))
+    // At registration, a weekend shifted before the start date has no
+    // completion event. Keep that initial exclusion on the first undo too.
+    const excludedAtStart = !maxThrough && t.starts && t.starts < origin &&
+      t.holidayMode === 'before' && C.next(t, t.starts, defaultCal)?.day < t.starts;
+    if ((excludedAtStart || (maxThrough && maxThrough < origin)) && t.through >= origin && !held(t, origin))
       maxThrough = C.plus(origin, -1);
     if (maxThrough) t.through = maxThrough;
     else delete t.through;

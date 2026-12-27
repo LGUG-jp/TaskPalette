@@ -399,13 +399,41 @@ async function storageReview(url, errors) {
     assert.equal(d.events.filter(e=>e.op==='return').length,1);
     assert.equal(d.items.at(-1).name,'翌日の追記');
 
+    // Stop the deferred read after closing history. No new edit may use
+    // yesterday's generation while the winning document is in transit.
+    await a.reload();await stable(a);
+    await b.locator('#history').click();
+    await b.evaluate(()=>{window.dayWrites=0;delete window.releaseMidnight;});
+    await advance(b,'2026-12-24');await b.waitForFunction(()=>!!window.releaseMidnight);
+    await advance(a,'2026-12-24');await stable(a);
+    await b.evaluate(()=>{
+      const read=PaletteStore.read;
+      PaletteStore.read=async db=>{
+        PaletteStore.read=read;
+        await new Promise(resolve=>{window.releaseRead=resolve;});
+        return read(db);
+      };
+      window.releaseMidnight();
+    });
+    await b.waitForFunction(()=>document.querySelector('#storage').textContent!=='保存中…');
+    await closeDialog(b);
+    await b.waitForFunction(()=>!!window.releaseRead);
+    assert.ok(await b.locator('main').evaluate(el=>el.inert));
+    assert.notEqual(await b.locator('#storage').textContent(),'セーブ・ロード');
+    const immediate=add(b,'閉じた直後の追記');
+    await b.evaluate(()=>window.releaseRead());
+    await immediate;
+    const refreshed=JSON.parse((await stored(b)).json);
+    assert.equal(refreshed.items.at(-1).name,'閉じた直後の追記');
+    assert.equal(refreshed.events.filter(e=>e.op==='visit' && e.day==='2026-12-24').length,1);
+
     // Repeat with a real input arriving while the daily write is pending.
     // It must survive in the losing tab without overwriting the winner.
     await a.reload();await stable(a);
     await b.evaluate(()=>{window.dayWrites=0;delete window.releaseMidnight;});
-    await advance(b,'2026-12-24');await b.waitForFunction(()=>!!window.releaseMidnight);
+    await advance(b,'2026-12-25');await b.waitForFunction(()=>!!window.releaseMidnight);
     await b.fill('.note textarea','未保存の追記');
-    await advance(a,'2026-12-24');await stable(a);
+    await advance(a,'2026-12-25');await stable(a);
     await b.evaluate(()=>window.releaseMidnight());
     await b.getByText('未保存・対処',{exact:true}).waitFor();
     assert.equal(await b.locator('.note textarea').inputValue(),'未保存の追記');

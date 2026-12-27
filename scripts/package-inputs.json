@@ -252,6 +252,7 @@
   "js/routine-calendar.js",
   "js/routine-model.js",
   "js/routine-ui.js",
+  "js/screen-mask.js",
   "js/store.js",
   "js/task-model.js",
   "js/task-ui.js",

@@ -437,6 +437,57 @@ async function reviewRegressions(ctx) {
   await p.close();
   console.log('PASS review: same-day scans/writes=0, same-day JSON restore, due bounds/clear, edit IME, stale dialog identity, inactive/no-op writes=0');
 }
+async function taskNameLayout(ctx) {
+  const p=await ctx.newPage();
+  p.setDefaultTimeout(6000);
+  await p.clock.setFixedTime('2026-12-28T10:00:00');
+  await p.goto(url);
+  await p.locator('#welcome-start').click();
+  const names=['会議資料を印刷する','市民アンケート集計結果を関係各課に送付する','照会メールに返信する','長いタスク名'.repeat(20)];
+  for(const name of names){
+    const input=p.locator('#add input');
+    await input.fill(name);await input.press('Enter');
+  }
+  const labels=p.locator('#tasks .name');
+  for(const due of [false,true]){
+    if(due) for(const label of await labels.all()){
+      await label.click();
+      await p.getByLabel('締め切り（任意）').fill('2026-12-28');
+      await p.locator('.task-save').click();
+    }
+    for(const [width,height] of [[1440,900],[1366,768],[1152,720],[960,540]]){
+      await p.setViewportSize({width,height});
+      const rows=await labels.evaluateAll(nodes=>nodes.map(n=>{
+        const row=n.closest('.entry'), rect=row.getBoundingClientRect();
+        const parts=[...row.children].map(c=>c.getBoundingClientRect());
+        const r=n.getBoundingClientRect(), style=getComputedStyle(n);
+        return {
+          font:style.fontSize,height:rect.height,labelHeight:r.height,
+          centered:parts.every(box=>Math.abs(box.top+box.height/2-rect.top-rect.height/2)<1),
+          fits:parts.every((box,i)=>box.top>=rect.top && box.bottom<=rect.bottom &&
+            (!i || parts[i-1].right<=box.left)) && row.scrollWidth<=row.clientWidth,
+          clipped:n.scrollHeight>n.clientHeight+1 || n.scrollWidth>n.clientWidth+1,
+          lines:r.height/parseFloat(style.lineHeight),clamp:style.webkitLineClamp
+        };
+      }));
+      const context=JSON.stringify({width,due,rows});
+      assert.ok(rows.every(r=>r.centered && r.fits && r.height===rows[0].height),context);
+      assert.ok(Math.abs(rows[3].lines-2)<.05 && rows[3].clipped && rows[3].clamp==='2',context);
+      if(width===1440){
+        assert.equal(rows[0].height,54);
+        assert.ok(rows.every(r=>r.font==='18px'));
+        assert.ok(rows[0].labelHeight<rows[1].labelHeight && rows[2].labelHeight===rows[0].labelHeight,context);
+        assert.ok(Math.abs(rows[1].lines-2)<.05 && !rows[1].clipped,context);
+      }
+    }
+  }
+  assert.ok((await labels.last().getAttribute('title')).includes(names[3]));
+  await labels.last().click();
+  assert.equal(await p.locator('.task-editor input[type=text]').inputValue(),names[3]);
+  await p.close();
+  console.log('PASS #127: one and two lines, clamping, deadlines, control alignment and full edit text at four sizes');
+}
+
 async function hiddenListRollover(ctx) {
   const p=await ctx.newPage();
   p.setDefaultTimeout(6000);
@@ -450,7 +501,11 @@ async function hiddenListRollover(ctx) {
   for(const name of names){
     const input=p.locator('#add input');await input.fill(name);await input.press('Enter');await ready();
   }
-  for(const wake of ['timer','pageshow']){
+  await p.getByRole('button',{name:names[0],exact:true}).click();
+  await p.getByLabel('締め切り（任意）').fill('2026-12-31');
+  await p.locator('.task-save').click();await ready();
+  const guide='今日だけ非表示にしています。明日、一覧に戻ります。締め切りは変わりません。';
+  for(const wake of ['manual','timer','pageshow']){
     for(const name of names){
       await p.getByRole('button',{name,exact:true}).click();
       await p.getByRole('button',{name:'今日はしない',exact:true}).click();await ready();
@@ -458,10 +513,16 @@ async function hiddenListRollover(ctx) {
     await p.locator('#hidden-list').click();
     const modal=p.locator('dialog[open]'), returns=modal.getByRole('button',{name:'今日に戻す',exact:true});
     assert.equal(await returns.count(),2);
+    assert.equal(await modal.getByText(guide,{exact:true}).count(),1);
+    assert.ok((await modal.innerText()).indexOf(guide)<(await modal.innerText()).indexOf(names[0]));
     await returns.last().focus();
     await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
     assert.ok(await returns.last().evaluate(e=>e===document.activeElement));
-    if(wake==='timer') await p.clock.fastForward(60100);
+    if(wake==='manual'){
+      await returns.first().click();await ready();
+      assert.equal(await modal.getByText(guide,{exact:true}).count(),1);
+      await returns.click();
+    }else if(wake==='timer') await p.clock.fastForward(60100);
     else{
       await p.clock.setSystemTime(new Date('2027-01-02T00:00:00+09:00'));
       await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
@@ -472,6 +533,9 @@ async function hiddenListRollover(ctx) {
     assert.equal(await modal.count(),1);
     assert.equal(await returns.count(),0,'returned tasks must not remain in the open dialog');
     assert.match(await modal.innerText(),/非表示のタスクはありません。/);
+    assert.equal(await modal.getByText(guide,{exact:true}).count(),0);
+    assert.deepEqual(await p.locator('#tasks .badge').allTextContents(),
+      [{manual:'本日まで',timer:'1日超過',pageshow:'2日超過'}[wake]]);
     assert.ok(await modal.getByRole('button',{name:'閉じる',exact:true}).evaluate(e=>e===document.activeElement));
     await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await ready();
     const events=await p.evaluate(async()=>{
@@ -479,14 +543,15 @@ async function hiddenListRollover(ctx) {
       try{return JSON.parse((await PaletteStore.read(db)).json).events.filter(e=>e.op==='return');}
       finally{db.close();}
     });
-    assert.equal(events.length,wake==='timer'?2:4,'each task returns exactly once per day');
+    assert.equal(events.length,{manual:2,timer:4,pageshow:6}[wake],'each hidden task returns exactly once');
     await modal.getByRole('button',{name:'閉じる',exact:true}).click();
   }
   await p.close();
-  console.log('PASS #89: open hidden list, scheduled midnight and pageshow, focus, exactly-once automatic return');
+  console.log('PASS #89/#126: explanation, deadlines, manual return, scheduled midnight and pageshow, focus, exactly-once automatic return');
 }
 
 (async () => {
+  await withProfile(taskNameLayout);
   await withProfile(hiddenListRollover,{locale:'ja-JP',timezoneId:'Asia/Tokyo'});
   await withProfile(run);
   await withProfile(reviewRegressions);

@@ -557,3 +557,26 @@ test('#121 confirm only effective changes and recheck a pending revival when its
   assert.equal(d.items.find(t=>t.kind==='routine').time,'08:30');
   assert.deepEqual(d.events.filter(e=>['return','skip'].includes(e.op)).map(e=>e.op),['skip']);
 }));
+
+test('#121 revival uses one instant and a rejected model action keeps the draft',()=>withPage(async({p,modal,field,click,addRoutine,saved})=>{
+  await addRoutine('朝','08:30');
+  await p.locator('#waiting').click();
+  await p.locator('#routine-waiting .name').click();
+  await field('メモ（任意）').fill('下書き');
+  await click('今すぐ復活');
+  const before=await saved();
+  await p.clock.fastForward(59999);
+  await p.evaluate(()=>{
+    const revive=PaletteRoutines.revive;
+    PaletteRoutines.revive=(d,t,at)=>{
+      PaletteRoutines.revive=revive;
+      window.requestedAt=at?.getTime();
+      return revive(d,t,new Date('2026-12-22T08:30:00+09:00'));
+    };
+  });
+  await click('破棄して進む');
+  assert.equal(await modal.count(),1);
+  assert.equal(await p.evaluate(()=>window.requestedAt),Date.parse('2026-12-22T08:29:59.999+09:00'));
+  assert.equal(await field('メモ（任意）').inputValue(),'下書き');
+  assert.deepEqual(await saved(),before);
+}));

@@ -82,11 +82,12 @@ function routineControls({ getDoc, commit, button, confirmEditorAction }) {
       ? '指定日時：' + s.day + clock
       : '元の指定日：' + s.origin + ' → 出現：' + s.day + clock;
   }
-  function action(id, op, completedRow) {
+  function action(id, op, completedRow, at = now()) {
     const t = live(id);
     if (!t) return;
-    const changed = op === 'return' ? R.revive(getDoc(), t) : R.take(getDoc(), t, op);
+    const changed = op === 'return' ? R.revive(getDoc(), t, at) : R.take(getDoc(), t, op, at);
     if (changed) commit(op === 'complete' ? completedRow : null);
+    return changed;
   }
   function edit(id) {
     const old = live(id),
@@ -267,9 +268,10 @@ function routineControls({ getDoc, commit, button, confirmEditorAction }) {
         if (!current) { dialog.close(); return; }
         const apply = () => {
           // Do not silently turn a revival into a skip while the dialog is open.
-          if (R.describe(live(id)).active !== (requested === 'skip')) return false;
+          const at = now();
+          if (R.describe(live(id), at).active !== (requested === 'skip')) return false;
+          if (!action(id, requested, null, at)) return false;
           dialog.close();
-          action(id, requested);
           focus(requested === 'return' ? id : null, '.name');
         };
         if (!hasChanges()) {

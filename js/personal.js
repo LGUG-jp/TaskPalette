@@ -764,7 +764,10 @@ const readCommittedGrowth = (() => {
   const activity=activityControls({getDoc:()=>doc,button,back:()=>{ $('#guide').click();$('#activity-open')?.focus(); }});
   let routineWakeAt=Infinity, wakeTimer;
   const routines=routineControls({getDoc:()=>doc,commit:(row)=>{
-    if(row) feedback.complete(doc,doc.events.at(-1),row);
+    if(row) {
+      feedback.complete(doc,doc.events.at(-1),row);
+      history.offerUndo(doc.events.at(-1).id);
+    }
     else feedback.clearListAccents();
     if(failure) feedback.clear();
     rememberEvidence();PaletteRoutines.sync(doc);mark();render();
@@ -818,6 +821,7 @@ const readCommittedGrowth = (() => {
           null,
         );
         feedback.complete(doc,doc.events.at(-1),row,validatedReplay);
+        history.offerUndo(doc.events.at(-1).id);
         if(failure) feedback.clear();
         mark();
         // No event mutation occurs between these synchronous operations.
@@ -839,6 +843,7 @@ const readCommittedGrowth = (() => {
     countdowns.render();
   }
   modeSelect.onchange = () => {
+    history.clearQuick();
     const keepSettings = dialog.open && dialog.contains(modeSelect);
     syncModeControls();
     feedback.clear();

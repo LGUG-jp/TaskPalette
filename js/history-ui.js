@@ -4,6 +4,57 @@ function historyControls({getDoc,commit,button}) {
   const H=PaletteHistory, D=PaletteData, lower='0001-01-01';
   let panel, date, prev, next, todayButton, summary, rows, chosen=null, lastPress;
   const showing=()=>dialog.open && panel?.isConnected;
+  // Only a completion from this tab can start a shortcut. Ordinary renders
+  // recheck eligibility without restarting its lifetime.
+  let quick=null;
+  function clearQuick() {
+    if(!quick) return;
+    clearTimeout(quick.timer);
+    quick.slot.remove();
+    quick=null;
+  }
+  function offerUndo(eventId) {
+    clearQuick();
+    quick={eventId,doc:getDoc(),slot:element('span','','undo-slot')};
+  }
+  function syncQuick(entries) {
+    if(!quick) return;
+    const pending=quick;
+    const entry=entries.find(r=>r.id===pending.eventId);
+    if(pending.doc!==getDoc() || !entry?.canUndo) return clearQuick();
+    const {slot}=pending;
+    if(slot.isConnected) return;
+    const routine=entry.kind==='routine';
+    const fallback=$(routine?'#new-routine':'#add input');
+    const btn=button('',()=>{
+      if(quick!==pending || !btn.isConnected) return;
+      clearQuick();
+      if(pending.doc===getDoc() && H.undo(getDoc(),entry.id)) commit();
+      fallback.focus({preventScroll:true});
+    });
+    btn.className='quick-undo';
+    btn.title=entry.name+' の完了を元に戻す';
+    btn.setAttribute('aria-label',btn.title);
+    btn.append(element('span',entry.name,'undo-name'),element('span','↶ 元に戻す','undo-label'));
+    slot.append(btn);
+    $(routine?'#routine-count':'#task-count').after(slot);
+
+    let remaining=10000, started;
+    function resume() {
+      if(quick!==pending || pending.timer || btn.matches(':hover,:focus')) return;
+      started=performance.now();
+      pending.timer=setTimeout(()=>{if(quick===pending) clearQuick();},remaining);
+    }
+    function pause() {
+      if(!pending.timer) return;
+      clearTimeout(pending.timer);
+      pending.timer=null;
+      remaining=Math.max(0,remaining-(performance.now()-started));
+    }
+    btn.onmouseenter=btn.onfocus=pause;
+    btn.onmouseleave=btn.onblur=resume;
+    resume();
+  }
   function select(value) {
     const today=D.day(new Date());
     if(!D.date(value) || value<lower || value>today) { date.value=chosen || today; return; }
@@ -32,6 +83,7 @@ function historyControls({getDoc,commit,button}) {
     refresh();
   }
   function refresh(replay,todayRows,now=new Date()) {
+    if(todayRows) syncQuick(todayRows);
     if(!showing()) return;
     const today=D.day(now);
     if(chosen && chosen>=today) chosen=null;
@@ -79,5 +131,5 @@ function historyControls({getDoc,commit,button}) {
       (refocus || date).focus({preventScroll:true});
     }
   }
-  return {open,refresh};
+  return {open,refresh,offerUndo,clearQuick};
 }

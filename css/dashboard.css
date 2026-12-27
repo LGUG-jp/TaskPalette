@@ -358,3 +358,29 @@ button.settings-link:focus-visible {outline-offset:-3px}
 @media (max-width:440px) {
   .settings-row:has(select) {flex-direction:column;align-items:stretch;gap:6px}
 }
+
+/* Use only the free space between the count and the add button. */
+.undo-slot { flex:1; min-width:0; container-type:inline-size; position:relative }
+.quick-undo {
+  position:absolute; right:0; top:50%; transform:translateY(-50%);
+  display:flex; align-items:center; gap:5px; max-width:100%;
+  font-size:13px; padding:4px 6px; border-color:var(--line);
+  animation:undo-window 10s linear forwards;
+}
+.undo-name { overflow:hidden; text-overflow:ellipsis }
+.undo-label { flex:none }
+.quick-undo:is(:hover,:focus) { animation-play-state:paused; opacity:1!important }
+@keyframes undo-window {
+  0% { opacity:0; background:var(--wash) }
+  2%,20% { opacity:1; background:var(--wash) }
+  25%,98% { opacity:1; background:var(--paper) }
+  100% { opacity:0; background:var(--paper) }
+}
+@container (max-width:155px) { .undo-name { display:none } }
+@container (max-width:96px) {
+  .undo-label { font-size:0 }
+  .undo-label::after { content:"↶"; font-size:16px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .quick-undo { animation:none }
+}

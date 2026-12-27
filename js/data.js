@@ -67,7 +67,12 @@ const PaletteData = (() => {
   });
   // Existing #3 seed phrases. Their IDs remain stable independently of text.
   const itemNoteLimit = 5000;
-  const itemNoteLength = (text) => Array.from(text).length;
+  function itemNoteLength(text) {
+    // Also used for the unrestricted sticky note in the import preview.
+    let length = 0;
+    for (const char of text) length++;
+    return length;
+  }
   const validItemNote = (text) => typeof text === 'string' && itemNoteLength(text) <= itemNoteLimit;
   const quoteLimit = 120;
   const quoteSeeds = Object.freeze([
@@ -397,6 +402,23 @@ const PaletteData = (() => {
     t.updated = iso(now);
     return validated;
   }
+  // All automatic returns belong to the same daily transition. Validate the
+  // entire result before touching timestamps or exposing any of the new events.
+  function returnTasks(d, tasks, now) {
+    const items = new Set(d.items);
+    const before = d.events.length;
+    try {
+      for (const t of tasks) {
+        check(items.has(t) && t.kind === 'task' && !t.deletedAt);
+        event(d, 'return', t, now);
+      }
+      replay(d);
+    } catch (err) {
+      d.events.length = before;
+      throw err;
+    }
+    for (const t of tasks) t.updated = iso(now);
+  }
   function parse(raw, { maxBytes: byteLimit = maxBytes, maxImportBytes: importLimit = maxImportBytes } = {}) {
     check(typeof raw === 'string');
     if (Number.isFinite(importLimit) && byteLength(raw) > importLimit)
@@ -514,6 +536,6 @@ const PaletteData = (() => {
       throw Error('保存データの上限を超えています。');
     return d;
   }
-  return { empty, day, date, stamp, create, action, visit, parse, replay, completed, uid, rewardPose, itemNoteLimit, itemNoteLength, validItemNote, quotes, quoteFor, quoteText, quoteLimit, quoteAdd, quoteDelete, occurrenceDay, byteLength, exportJSON, canSaveBytes, backupCapacity, maxBytes, maxSaveBytes, maxImportBytes, maxRestoreHeadroom, capacityWarningBytes, maxHeldDates };
+  return { empty, day, date, stamp, create, action, returnTasks, visit, parse, replay, completed, uid, rewardPose, itemNoteLimit, itemNoteLength, validItemNote, quotes, quoteFor, quoteText, quoteLimit, quoteAdd, quoteDelete, occurrenceDay, byteLength, exportJSON, canSaveBytes, backupCapacity, maxBytes, maxSaveBytes, maxImportBytes, maxRestoreHeadroom, capacityWarningBytes, maxHeldDates };
 })();
 if (typeof module !== 'undefined') module.exports = PaletteData;

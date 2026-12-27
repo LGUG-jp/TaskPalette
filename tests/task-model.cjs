@@ -103,3 +103,34 @@ test('task note survives hide, return, complete, and undo, and is cleared on rem
   assert.equal('note' in t,false);
   assert.deepEqual(D.parse(JSON.stringify(d)),d);
 });
+
+test('#118 a group of overnight returns validates once and keeps order and exclusions',()=>{
+  const d=D.empty(), yesterday=time('2026-12-21'), now=time('2026-12-22');
+  const rows=Array.from({length:23},(_,i)=>D.create(d,'task','架空'+i,yesterday));
+  for(const t of rows.slice(0,21)) D.action(d,t.id,'hide',yesterday);
+  T.returnTask(d,rows[20].id,yesterday);
+  T.remove(d,rows[21],yesterday);
+  D.action(d,rows[22].id,'hide',now);
+  let scans=0;
+  const before=d.events.length;
+  d.events=new Proxy(d.events,{get(target,key,receiver){
+    if(key===Symbol.iterator) scans++;
+    return Reflect.get(target,key,receiver);
+  }});
+  assert.ok(T.resume(d,now));
+  assert.equal(scans,2,'one selection and one validation, irrespective of the number of tasks');
+  const appended=d.events.slice(before);
+  assert.deepEqual(appended.map(e=>e.target),rows.slice(0,20).map(t=>t.id));
+  assert.ok(appended.every(e=>e.op==='return' && e.day==='2026-12-22'));
+  assert.equal(T.resume(d,now),false);
+  assert.deepEqual(T.active(D.parse(D.exportJSON(d))),rows.slice(0,21));
+});
+
+test('#118 invalid return batch leaves history and timestamps untouched',()=>{
+  const d=D.empty(), yesterday=time('2026-12-21');
+  const a=D.create(d,'task','1',yesterday), b=D.create(d,'task','2',yesterday);
+  D.action(d,a.id,'hide',yesterday);
+  const original=structuredClone(d);
+  assert.throws(()=>D.returnTasks(d,[a,b],time('2026-12-22')),/履歴/);
+  assert.deepEqual(d,original);
+});

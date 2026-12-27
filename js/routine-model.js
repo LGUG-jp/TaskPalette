@@ -212,9 +212,16 @@ const PaletteRoutines = (() => {
         if (!held(t, day)) maxThrough = later(maxThrough, day);
       }
     }
+    // An ordinary completion consumes the first available slot. Earlier slots
+    // on that rule were already handled, even if a catch-up or a holiday group
+    // only logged its first date. An isolated reservation from another cadence
+    // makes no such guarantee about the dates before it.
+    const origin = eventOrigin(prev);
+    if (maxThrough && maxThrough < origin && t.through >= origin && !held(t, origin))
+      maxThrough = C.plus(origin, -1);
     if (maxThrough) t.through = maxThrough;
     else delete t.through;
-    t.armed = eventOrigin(prev);
+    t.armed = origin;
     if (held(t, t.armed)) {
       // Releasing a previously held day must leave its neighbouring completed days reserved.
       t.heldDates = t.heldDates.flatMap(([lo, hi]) =>

@@ -34,7 +34,8 @@ async function addRoutine(p,name) {
 }
 test('保存待ちの画面サイズ変更後、古い位置に完了行を再描画しない',async t=>{
   const p=await fixture(t);
-  await addTask(p,'架空A'); await addTask(p,'架空B');
+  // New tasks are prepended (#130); A must have a following row to hold a gap.
+  await addTask(p,'架空B'); await addTask(p,'架空A');
   // Delay only the next acknowledgement, not the commit itself or the browser clock.
   await p.evaluate(()=>{
     const write=PaletteStore.write;

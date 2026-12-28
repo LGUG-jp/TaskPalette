@@ -526,6 +526,63 @@ async function storageDialogUx(url, errors) {
         assert.equal(await p.evaluate(() => document.activeElement?.textContent), '全件を置き換える', `${cfg.name}: Tab reaches commit button`);
         await p.keyboard.press('Shift+Tab');
         assert.equal(await p.evaluate(() => document.activeElement?.id), 'storage-file', `${cfg.name}: Shift+Tab returns to file input`);
+
+        // Moving focus away while file.text() is still pending must keep the
+        // user's focused control visible and not scroll it off-screen on load.
+        await p.evaluate(() => {
+          window.origFileText = File.prototype.text;
+          File.prototype.text = function () {
+            const pText = window.origFileText.call(this);
+            return new Promise(resolve => { window.releasePendingFile = () => resolve(pText); });
+          };
+        });
+        try {
+          await input.focus();
+          await input.setInputFiles({
+            name: 'delayed.json',
+            mimeType: 'application/json',
+            buffer: Buffer.from(sample, 'utf8'),
+          });
+          await p.waitForFunction(() => typeof window.releasePendingFile === 'function');
+          await p.keyboard.press('Shift+Tab');
+          assert.equal(
+            await p.evaluate(() => document.activeElement?.textContent),
+            'セーブデータ(JSON)を保存',
+            `${cfg.name}: Shift+Tab moves to save button during pending read`,
+          );
+          const beforeLoad = await p.evaluate(() => {
+            const c = document.querySelector('#contents');
+            const active = document.activeElement;
+            const cr = c.getBoundingClientRect();
+            const ar = active.getBoundingClientRect();
+            return { scrollTop: c.scrollTop, boxTop: cr.top, boxBottom: cr.bottom, top: ar.top, bottom: ar.bottom };
+          });
+          assert(beforeLoad.top >= beforeLoad.boxTop && beforeLoad.bottom <= beforeLoad.boxBottom, `${cfg.name}: save button visible before load resolves`);
+          await p.evaluate(() => window.releasePendingFile());
+          await p.waitForFunction(() => !document.querySelector('.storage-load-btn').disabled);
+          const afterLoad = await p.evaluate(() => {
+            const c = document.querySelector('#contents');
+            const active = document.activeElement;
+            const cr = c.getBoundingClientRect();
+            const ar = active.getBoundingClientRect();
+            return {
+              text: active?.textContent,
+              scrollTop: c.scrollTop,
+              boxTop: cr.top,
+              boxBottom: cr.bottom,
+              top: ar.top,
+              bottom: ar.bottom,
+            };
+          });
+          assert.equal(afterLoad.text, 'セーブデータ(JSON)を保存', `${cfg.name}: focus stays on save button after load resolves`);
+          assert.equal(afterLoad.scrollTop, beforeLoad.scrollTop, `${cfg.name}: scroll position unchanged when focus moved away`);
+          assert(afterLoad.top >= afterLoad.boxTop && afterLoad.bottom <= afterLoad.boxBottom, `${cfg.name}: save button remains visible after load resolves`);
+        } finally {
+          await p.evaluate(() => {
+            if (window.origFileText) File.prototype.text = window.origFileText;
+            delete window.releasePendingFile;
+          });
+        }
       } finally { await ctx.close(); }
     }
 

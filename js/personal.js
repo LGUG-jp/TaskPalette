@@ -814,7 +814,7 @@ const readCommittedGrowth = (() => {
             ? '現在の目隠しを維持します。再表示はカードの目のボタンで行えます。' : '');
         preview.dataset.tone = 'confirm';
         commit.disabled = false;
-        if (box.scrollHeight > box.clientHeight) {
+        if (dialog.open && document.activeElement === input && box.scrollHeight > box.clientHeight) {
           const boxRect = box.getBoundingClientRect();
           const inputRect = input.getBoundingClientRect();
           const commitRect = commit.getBoundingClientRect();

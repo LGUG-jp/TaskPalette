@@ -325,9 +325,14 @@ const readCommittedGrowth = (() => {
     if (capacityWarning) notice.setAttribute('aria-description', guidance);
     else notice.removeAttribute('aria-description');
     notice.title = failure || (capacityWarning ? guidance : '端末内保存・JSONバックアップ');
-    if ($('#store-status'))
-      $('#store-status').textContent =
+    const storeStatus = $('#store-status');
+    if (storeStatus) {
+      storeStatus.textContent =
         waiting ? '画面を閉じると別タブの更新を確認します。' : storageOp ? busyText : failure || (unsaved() ? '保存中…' : '端末内に保存済み');
+      const state = waiting ? 'warn' : storageOp ? 'busy' : failure ? 'error' : unsaved() ? 'busy' : 'ok';
+      storeStatus.dataset.state = state;
+      storeStatus.closest('.storage-status')?.setAttribute('data-state', state);
+    }
     const retry = $('#store-retry');
     if (retry) {
       retry.hidden = (!failure && storageOp !== 'retry') || corrupt;
@@ -532,18 +537,54 @@ const readCommittedGrowth = (() => {
     show('セーブ・ロード', []);
     const box = $('#contents');
     box.replaceChildren();
-    const msg = element('p', '');
+    const panel = element('div', '', 'storage-panel');
+    const storageIcon = (pathData) => {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '18');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2.2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.classList.add('storage-heading-icon');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', pathData);
+      svg.append(path);
+      return svg;
+    };
+    const statusBar = element('div', '', 'storage-status');
+    const msg = element('p', '', 'storage-status-text');
     msg.id = 'store-status';
     msg.setAttribute('role', 'status');
-    box.append(msg);
-    status();
-    box.append(
+    const setStatusNotice = (text, state = 'warn') => {
+      msg.textContent = text;
+      msg.dataset.state = state;
+      statusBar.dataset.state = state;
+    };
+    statusBar.append(msg);
+    panel.append(statusBar);
+
+    const saveSection = element('section', '', 'storage-section is-save');
+    const saveHeading = element('h3', '', 'storage-heading');
+    saveHeading.id = 'storage-save-heading';
+    saveHeading.append(
+      storageIcon('M12 4v10m0 0-4-4m4 4 4-4M5 17v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1'),
+      'セーブ（ファイルに保存）',
+    );
+    saveSection.setAttribute('aria-labelledby', saveHeading.id);
+    const saveCard = element('div', '', 'storage-card');
+    saveCard.append(
       element(
         'p',
         '自分のデータが対象です。見本は保存しません。フォルダやブラウザを変える前に「セーブデータ(JSON)」を保存してください。',
+        'storage-desc',
       ),
     );
-    const backupWarning = element('p', '');
+    const backupWarning = element('p', '', 'storage-alert');
     backupWarning.setAttribute('role', 'status');
     let shownCapacity;
     function refreshBackupWarning() {
@@ -560,6 +601,7 @@ const readCommittedGrowth = (() => {
             ? '容量上限の80%以上を使用しています。早めに容量とバックアップを確認してください。\n' + usage + '\n' + guidance
             : '';
       backupWarning.hidden = capacity === 'normal';
+      backupWarning.dataset.level = capacity;
       backupButton.textContent = capacity === 'recovery'
         ? '退避専用JSONを保存（通常ロード不可）' : 'セーブデータ(JSON)を保存';
       shownCapacity = capacity;
@@ -581,12 +623,12 @@ const readCommittedGrowth = (() => {
           if (!active() || failure) return;
           if ((record?.revision ?? null) !== rev) {
             peerChange = true;
-            msg.textContent = '別タブで更新されたため、JSONは保存していません。この画面を閉じ、最新の内容を確認してから再度保存してください。';
+            setStatusNotice('別タブで更新されたため、JSONは保存していません。この画面を閉じ、最新の内容を確認してから再度保存してください。', 'warn');
             return;
           }
         } catch {
           if (active()) {
-            msg.textContent = '最新の保存内容を確認できません。必要な場合は、この画面のデータを退避してください。';
+            setStatusNotice('最新の保存内容を確認できません。必要な場合は、この画面のデータを退避してください。', 'error');
             rescueButton.hidden = false;
           }
           return;
@@ -614,28 +656,38 @@ const readCommittedGrowth = (() => {
       }
       download(D.exportJSON(doc));
     });
+    backupButton.classList.add('storage-save-btn');
     const rescueButton = button('画面内のデータを退避', () => {
       if (!storageOp) download(D.exportJSON(doc), '-local');
     });
     rescueButton.hidden = true;
-    box.append(backupWarning, backupButton, rescueButton);
+    const saveActions = element('div', '', 'storage-actions');
+    saveActions.append(backupButton, rescueButton);
+    saveCard.append(backupWarning, saveActions);
     refreshBackupWarning();
-    if (corrupt)
-      box.append(
+    if (corrupt) {
+      saveActions.append(
         button('元の保存内容をそのまま退避', async () => {
           try {
             const row = await S.read(db);
             if (row?.revision !== rev) throw Error();
             download(row.json, '-original');
           } catch {
-            msg.textContent = '元データを読み取れませんでした。';
+            setStatusNotice('元データを読み取れませんでした。', 'error');
           }
         }),
+      );
+      saveCard.append(
         element(
           'p',
           '端末内データを読み込めませんでした。元の保存内容は維持しています。書き出されるのは画面内のデータです。正常なバックアップを選び、確認して置き換えられます。',
+          'storage-alert is-corrupt',
         ),
       );
+    }
+    saveSection.append(saveHeading, saveCard);
+    panel.append(saveSection);
+
     const retry = button('保存を再試行', async () => {
       if (storageOp || !failure || corrupt) return;
       lockStorage('retry');
@@ -643,6 +695,7 @@ const readCommittedGrowth = (() => {
       candidate = null;
       ++seq;
       input.value = preview.textContent = '';
+      delete preview.dataset.tone;
       try {
         if (!readable || S.closed(db)) db = await S.open();
         if (!readable) {
@@ -667,14 +720,29 @@ const readCommittedGrowth = (() => {
       }
     });
     retry.id = 'store-retry';
-    box.append(retry);
-    status(); // a background write may fail after this dialog has already opened
+    statusBar.append(retry);
+
+    const loadSection = element('section', '', 'storage-section is-load');
+    const loadHeading = element('h3', '', 'storage-heading');
+    loadHeading.id = 'storage-load-heading';
+    loadHeading.append(
+      storageIcon('M12 14V4m0 0-4 4m4-4 4 4M5 17v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1'),
+      'ロード（ファイルから復元）',
+    );
+    loadSection.setAttribute('aria-labelledby', loadHeading.id);
+    const loadCard = element('div', '', 'storage-card');
+    const fileBox = element('div', '', 'storage-file-box');
+    const fileLabel = element('label', 'ロードするデータ(JSON)を選択', 'storage-file-label');
+    fileLabel.htmlFor = 'storage-file';
     const input = document.createElement('input');
+    input.id = 'storage-file';
+    input.className = 'storage-file-input';
     input.type = 'file';
     input.accept = '.json,application/json';
-    input.setAttribute('aria-label', 'ロードするデータ(JSON)を選択');
-    const preview = element('p', typeof result === 'string' ? result : '');
+    fileBox.append(fileLabel, input);
+    const preview = element('p', typeof result === 'string' ? result : '', 'storage-preview');
     preview.setAttribute('role', 'status');
+    if (typeof result === 'string' && result) preview.dataset.tone = 'done';
     const commit = button('全件を置き換える', async () => {
       if (!candidate || storageOp || input.disabled) return;
       lockStorage('restore');
@@ -728,6 +796,7 @@ const readCommittedGrowth = (() => {
         completed = true;
       } catch (e) {
         preview.textContent = '復元しませんでした。 ' + e.message;
+        preview.dataset.tone = 'error';
       } finally {
         input.disabled = false;
         input.value = '';
@@ -736,11 +805,13 @@ const readCommittedGrowth = (() => {
         rollover();
       }
     });
+    commit.classList.add('storage-load-btn');
     let seq = 0;
     input.onchange = async () => {
       const token = ++seq;
       candidate = null;
       commit.disabled = true;
+      delete preview.dataset.tone;
       try {
         const file = input.files[0];
         if (!file) {
@@ -749,6 +820,7 @@ const readCommittedGrowth = (() => {
         }
         if (file.size > D.maxImportBytes) {
           preview.textContent = '復元しませんでした。ファイルサイズが大きすぎます。';
+          preview.dataset.tone = 'error';
           return;
         }
         const result = D.parse(await file.text());
@@ -769,17 +841,36 @@ const readCommittedGrowth = (() => {
           '件。閉じると取り消します。' +
           (doc.settings.privateMode && !result.settings.privateMode
             ? '現在の目隠しを維持します。再表示はカードの目のボタンで行えます。' : '');
+        preview.dataset.tone = 'confirm';
         commit.disabled = false;
+        if (dialog.open && document.activeElement === input && box.scrollHeight > box.clientHeight) {
+          const boxRect = box.getBoundingClientRect();
+          const inputRect = input.getBoundingClientRect();
+          const commitRect = commit.getBoundingClientRect();
+          const pad = 6;
+          const needed = Math.max(0, commitRect.bottom - (boxRect.bottom - pad));
+          const maxDelta = Math.max(0, inputRect.top - (boxRect.top + pad));
+          const delta = Math.min(needed, maxDelta);
+          if (delta > 0) box.scrollTop += delta;
+        }
       } catch (e) {
-        if (token === seq && input.isConnected && !input.disabled)
+        if (token === seq && input.isConnected && !input.disabled) {
           preview.textContent =
             e?.message && (e.message.includes('サイズ') || e.message.includes('上限'))
               ? '復元しませんでした。' + e.message
               : '復元しませんでした。JSONの形式・版・参照を確認してください。';
+          preview.dataset.tone = 'error';
+        }
       }
     };
     commit.disabled = true;
-    box.append(element('p', 'ロードするデータ(JSON)を選択'), input, preview, commit);
+    const loadActions = element('div', '', 'storage-actions');
+    loadActions.append(commit);
+    loadCard.append(fileBox, preview, loadActions);
+    loadSection.append(loadHeading, loadCard);
+    panel.append(loadSection);
+    box.append(panel);
+    status(); // a background write may fail after this dialog has already opened
   }
   // モード切替はデータの置換とは別操作。表示見本での編集は既存どおり揮発。
   function route(el, prop, fn) {

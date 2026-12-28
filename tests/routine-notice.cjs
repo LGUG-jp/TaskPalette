@@ -46,3 +46,65 @@ test('batched registrations use one concise notification with active/waiting cou
   const c = R.add(d, '架空C', {...C.defaults(), time:'13:00'}, now);
   assert.equal(Notice.message([a,b,c], now), 'ルーチンを3件登録しました（やること1件・待機中2件・最短次回 2026/12/27 13:00）');
 });
+
+test('in-flight schedule edits or deletions drop stale entries without showing uncommitted changes', () => {
+  const now = at('2026-12-27T10:00:00'), d = D.empty();
+  const mon = R.add(d, '月曜', {...C.defaults(), frequency:'weekly', weekdays:[1]}, now);
+  const removed = R.add(d, '削除対象', {...C.defaults(), frequency:'weekly', weekdays:[1]}, now);
+  const untouched = R.add(d, '未変更', {...C.defaults(), time:'13:30'}, now);
+  const receipt = Notice.capture(d.items, d.events);
+  // Reschedule mon to Tuesday, delete removed, rename untouched only.
+  R.edit(mon, '火曜に変更', {...C.defaults(), frequency:'weekly', weekdays:[2]}, now);
+  R.remove(d, removed, now);
+  R.edit(untouched, '名称だけ変更', {...C.defaults(), time:'13:30'}, now);
+  const stillCurrent = Notice.current(receipt, d.items, now);
+  assert.deepEqual(stillCurrent.map(t => t.id), [untouched.id]);
+  assert.equal(Notice.message(stillCurrent, now), 'ルーチンを登録しました（待機中・次回 2026/12/27 13:30）');
+  // Deleting the remaining routine leaves no stale notice to display.
+  R.remove(d, untouched, now);
+  assert.deepEqual(Notice.current(receipt, d.items, now), []);
+});
+
+test('reconcile clears an active toast once the displayed routine is edited or deleted', () => {
+  const now = at('2026-12-27T10:00:00'), d = D.empty();
+  const mon = R.add(d, '月曜', {...C.defaults(), frequency:'weekly', weekdays:[1]}, now);
+  const receipt = Notice.capture(d.items, d.events);
+  const node = {
+    className: '', textContent: '', attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    classList: { toggle() {} },
+  };
+  const prevDoc = global.document, prevObs = global.MutationObserver;
+  global.document = {
+    hidden: false,
+    body: { append() {} },
+    documentElement: { hasAttribute: () => false },
+    createElement: () => node,
+    querySelector: () => null,
+    addEventListener() {},
+  };
+  global.MutationObserver = class { observe() {} };
+  try {
+    const ui = Notice.create({enabled: () => true, motion: () => false});
+    ui.show(receipt, now);
+    assert.equal(node.textContent, 'ルーチンを登録しました（待機中・次回 2026/12/28 00:00）');
+    // An unrelated task does not disturb the active toast.
+    D.create(d, 'task', '別タスク', now);
+    ui.reconcile(d.items, now);
+    assert.equal(node.textContent, 'ルーチンを登録しました（待機中・次回 2026/12/28 00:00）');
+    // Editing the displayed routine's schedule clears the stale toast immediately.
+    R.edit(mon, '火曜に変更', {...C.defaults(), frequency:'weekly', weekdays:[2]}, now);
+    ui.reconcile(d.items, now);
+    assert.equal(node.textContent, '');
+    // Re-showing with a fresh capture and then deleting also clears it.
+    const mon2 = R.add(d, '削除用', {...C.defaults(), frequency:'weekly', weekdays:[1]}, now);
+    ui.show(Notice.capture(d.items, d.events.slice(-1)), now);
+    assert.match(node.textContent, /2026\/12\/28 00:00/);
+    R.remove(d, mon2, now);
+    ui.reconcile(d.items, now);
+    assert.equal(node.textContent, '');
+  } finally {
+    global.document = prevDoc;
+    global.MutationObserver = prevObs;
+  }
+});

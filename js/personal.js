@@ -406,7 +406,12 @@ const readCommittedGrowth = (() => {
           if(announce) badges.notify(fresh);
           // Only an acknowledged local write can produce a registration receipt.
           // A notification failure must not turn a committed write into a save error.
-          try { routineNotice.show(registered); } catch { routineNotice.clear(); }
+          try {
+            const at = new Date();
+            const activeRegistered = PaletteRoutineNotice.current(registered, doc.items, at);
+            if (activeRegistered.length) routineNotice.show(activeRegistered, at);
+            else routineNotice.reconcile(doc.items, at);
+          } catch { routineNotice.clear(); }
           if(n===revision) finishMask();
         } catch (e) {
           const conflict=e.name==='RevisionConflictError';

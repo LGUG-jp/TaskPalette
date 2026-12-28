@@ -10,6 +10,18 @@ const PaletteRoutineNotice = (() => {
     return items.filter(t => t.kind === 'routine' && !t.deletedAt && ids.has(t.id))
       .map(t => ({...t, weekdays:[...t.weekdays], heldDates:t.heldDates?.map(pair=>[...pair])}));
   }
+  const sameSlot = (a, b) => a.active === b.active && a.day === b.day && a.time === b.time &&
+    !!a.uncertain === !!b.uncertain && a.reason === b.reason;
+  // Drop entries deleted or rescheduled in memory while the earlier save was in
+  // flight. Never substitute the uncommitted edit itself as saved.
+  function current(registered, items, now = new Date()) {
+    if (!registered.length) return [];
+    const live = new Map(items.filter(t => t.kind === 'routine' && !t.deletedAt).map(t => [t.id, t]));
+    return registered.filter(snap => {
+      const target = live.get(snap.id);
+      return !!target && sameSlot(R.describe(snap, now), R.describe(target, now));
+    });
+  }
   const next = s => s.day ? ' ' + s.day.replaceAll('-', '/') + ' ' + s.time +
     (s.uncertain ? '・祝日調整未確定' : '') : '未定：' + s.reason;
   function message(registered, now = new Date()) {
@@ -30,10 +42,11 @@ const PaletteRoutineNotice = (() => {
     node.setAttribute('aria-live', 'polite');
     node.setAttribute('aria-atomic', 'true');
     document.body.append(node);
-    let timer;
+    let timer, shown = [];
     function clear() {
       clearTimeout(timer);
       timer = undefined;
+      shown = [];
       if (node.textContent) node.textContent = '';
     }
     const blocked = () => !enabled() || document.hidden ||
@@ -51,17 +64,21 @@ const PaletteRoutineNotice = (() => {
     document.addEventListener('visibilitychange', sync);
     return {
       clear,
+      reconcile(items, now = new Date()) {
+        if (shown.length && current(shown, items, now).length !== shown.length) clear();
+      },
       show(registered, now = new Date()) {
         if (!registered.length) return;
         if (blocked()) { clear(); return; }
         const text = message(registered, now);
         clear();
+        shown = registered;
         node.classList.toggle('no-motion', !motion());
         node.textContent = text;
         timer = setTimeout(clear, 3600);
       }
     };
   }
-  return {capture, message, create};
+  return {capture, current, message, create};
 })();
 if (typeof module !== 'undefined') module.exports = PaletteRoutineNotice;

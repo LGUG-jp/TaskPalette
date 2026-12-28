@@ -209,7 +209,7 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
       box.append(element('p',t.name,'task-dialog-name'),actions);
     },'task-grip');
     grip.textContent='⠿';grip.draggable=true;
-    grip.title+='／非表示リストへドロップで今日はしない';
+    grip.title+='／今日はしないリスト（明日は復活）へドロップで今日はしない';
     grip.onkeydown=e=>{
       if(!['ArrowUp','ArrowDown'].includes(e.key)) return;
       e.preventDefault();shift(t,e.key==='ArrowUp'?-1:1);
@@ -230,8 +230,6 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
     const focusIndex=focusedRow ? [...rows].indexOf(focusedRow) : -1;
     const scrollTop=panel.scrollTop;
     panel.replaceChildren();
-    if(hidden.length) panel.append(element('p',
-      '今日だけ非表示にしています。明日、一覧に戻ります。締め切りは変わりません。','hidden-task-guide'));
     for(const t of hidden) {
       const row=element('p','','hidden-task');row.dataset.itemId=t.id;
       row.append(element('span',t.name),button('今日に戻す',()=>{

@@ -373,7 +373,7 @@ async function storageReview(url, errors) {
     await a.locator('#tasks .name').click();
     await b.locator('#hidden-list').click();
     await b.locator('#add input').focus();
-    await a.getByRole('button',{name:'今日はしない'}).click();await stable(a);
+    await a.getByRole('button',{name:'今日はしない',exact:true}).click();await stable(a);
     await b.waitForFunction(()=>document.querySelector('#hidden-list').textContent.includes('1件'));
     assert.equal(await b.locator('#hidden-tasks .hidden-task span').textContent(),'新タイトル');
     assert.ok(await b.locator('#add input').evaluate(e=>e===document.activeElement));
@@ -855,7 +855,7 @@ async function main() {
       PaletteStore.write=async()=>{throw new DOMException('full','QuotaExceededError');};
     });
     await p.locator('#tasks .name').click();
-    await p.getByRole('button',{name:'今日はしない'}).click();
+    await p.getByRole('button',{name:'今日はしない',exact:true}).click();
     await p.getByText('未保存・対処',{exact:true}).waitFor();
     assert.equal(await p.locator('#tasks .entry').count(),0);
     await p.clock.setFixedTime('2027-01-02T12:00:00');

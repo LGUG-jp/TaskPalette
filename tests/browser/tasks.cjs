@@ -96,7 +96,7 @@ async function run(ctx) {
   await close();
   assert.notEqual(await row.locator('.weight-icon img').getAttribute('src'), weight);
   await row.locator('.name').click();
-  await p.getByRole('button', { name: '今日はしない' }).click();
+  await p.getByRole('button', { name: '今日はしない', exact: true }).click();
   assert.equal(await counts(), 0);
   await p.locator('#hidden-list').click();
   await p.getByRole('button', { name: '今日に戻す' }).click();
@@ -220,14 +220,14 @@ async function run(ctx) {
   await p.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal(await target.locator('.badge').innerText(), '本日まで');
   await target.locator('.name').click();
-  await p.getByRole('button', { name: '今日はしない' }).click();
+  await p.getByRole('button', { name: '今日はしない', exact: true }).click();
   await saved();
   await p.clock.setFixedTime('2027-01-01T12:00:00');
   await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
   assert.equal(await counts(), 104);
   assert.equal(await target.locator('.badge').innerText(), '1日超過');
   await target.locator('.name').click();
-  await p.getByRole('button', { name: '今日はしない' }).click();
+  await p.getByRole('button', { name: '今日はしない', exact: true }).click();
   await saved();
   await p.clock.setFixedTime('2027-01-02T12:00:00');
   await p.reload();
@@ -515,17 +515,16 @@ async function hiddenListRollover(ctx) {
     await toggle.press('Enter');
     assert.equal(await p.locator('dialog[open]').count(),0);
     assert.equal(await toggle.getAttribute('aria-expanded'),'true');
-    assert.match(await toggle.innerText(),/▾.*2件/);
+    assert.match(await toggle.innerText(),/▾ 今日はしないリスト（明日は復活） 2件/);
     const returns=panel.getByRole('button',{name:'今日に戻す',exact:true});
     assert.equal(await returns.count(),2);
-    assert.equal(await panel.getByText(guide,{exact:true}).count(),1);
-    assert.ok((await panel.innerText()).indexOf(guide)<(await panel.innerText()).indexOf(names[0]));
+    assert.equal(await panel.getByText(guide,{exact:true}).count(),0);
     await returns.last().focus();
     await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
     assert.ok(await returns.last().evaluate(e=>e===document.activeElement));
     if(wake==='manual'){
       await returns.first().click();await ready();
-      assert.equal(await panel.getByText(guide,{exact:true}).count(),1);
+      assert.equal(await panel.getByText(guide,{exact:true}).count(),0);
       await returns.click();
     }else if(wake==='timer') await p.clock.fastForward(60100);
     else{

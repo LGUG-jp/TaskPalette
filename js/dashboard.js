@@ -272,7 +272,7 @@ $('#mode-exit').onclick = () => {
 };
 function setHiddenList(count, expanded) {
   const toggle = $('#hidden-list'), panel = $('#hidden-tasks');
-  toggle.textContent = (expanded ? '▾' : '▸') + ' 非表示リスト ' + count + '件';
+  toggle.textContent = (expanded ? '▾' : '▸') + ' 今日はしないリスト（明日は復活） ' + count + '件';
   toggle.setAttribute('aria-expanded', String(expanded));
   panel.hidden = !expanded;
   if (!expanded) panel.replaceChildren();

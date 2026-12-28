@@ -375,7 +375,7 @@ async function storageReview(url, errors) {
     await b.locator('#add input').focus();
     await a.getByRole('button',{name:'今日はしない',exact:true}).click();await stable(a);
     await b.waitForFunction(()=>document.querySelector('#hidden-list').textContent.includes('1件'));
-    assert.equal(await b.locator('#hidden-tasks .hidden-task span').textContent(),'新タイトル');
+    assert.equal(await b.locator('#hidden-tasks .hidden-task .name').textContent(),'新タイトル');
     assert.ok(await b.locator('#add input').evaluate(e=>e===document.activeElement));
     await b.evaluate(()=>{
       const write=PaletteStore.write;
@@ -659,7 +659,78 @@ async function storageDialogUx(url, errors) {
         assert.equal(await p.locator('.storage-status').getAttribute('data-state'), 'ok');
       } finally { await ctx.close(); }
     }
-    console.log('PASS #137: storage dialog focus visibility, narrow layout and retry state');
+    // #139: hidden-task rename and delete (without appending events) must notify peer tabs,
+    // update count and focus without another event, and never notify on a failed write.
+    {
+      const ctx = await browser.newContext({ timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+      try {
+        const a = await ctx.newPage();
+        const b = await ctx.newPage();
+        for (const p of [a, b]) {
+          p.setDefaultTimeout(6000);
+          p.on('pageerror', e => errors.push(String(e)));
+          await p.goto(url);
+          await stable(p);
+          if (await p.locator('#welcome-start').isVisible()) await p.locator('#welcome-start').click();
+        }
+        const addTask = async (p, name) => {
+          await p.locator('#add input').fill(name);
+          await p.locator('#add input').press('Enter');
+          await stable(p);
+        };
+        await addTask(a, '架空変更前');
+        await addTask(a, '架空削除対象');
+        for (const name of ['架空変更前', '架空削除対象']) {
+          await a.locator('#tasks .name').filter({ hasText: name }).click();
+          await a.getByRole('button', { name: '今日はしない', exact: true }).click();
+          await stable(a);
+        }
+        await b.waitForFunction(() => document.querySelector('#hidden-list')?.textContent.includes('2件'));
+        await a.locator('#hidden-list').click();
+        await b.locator('#hidden-list').click();
+        await b.evaluate(() => {
+          window.qaPeerChanges = 0;
+          window.qaPeerChannel = new BroadcastChannel('TaskPalette-completion:' + PaletteStore.scope());
+          window.qaPeerChannel.onmessage = e => { if (e.data === 'changed') window.qaPeerChanges++; };
+        });
+        const bDeleteBtn = b.locator('#hidden-tasks .hidden-task .name').filter({ hasText: '架空削除対象' });
+        await bDeleteBtn.focus();
+        // 1. Rename a hidden task in tab A (no new event).
+        await a.locator('#hidden-tasks .hidden-task .name').filter({ hasText: '架空変更前' }).click();
+        await a.locator('dialog[open]').getByLabel('タスク名', { exact: true }).fill('架空変更後');
+        await a.getByRole('button', { name: '保存', exact: true }).click();
+        await stable(a);
+        await b.waitForFunction(() =>
+          [...document.querySelectorAll('#hidden-tasks .hidden-task .name')].some(n => n.textContent === '架空変更後'),
+        );
+        assert.equal(await b.evaluate(() => window.qaPeerChanges), 1);
+        assert.ok(await bDeleteBtn.evaluate(el => el === document.activeElement));
+        // 2. Delete the other hidden task from the edit dialog in tab A (no new event).
+        await a.locator('#hidden-tasks .hidden-task .name').filter({ hasText: '架空削除対象' }).click();
+        await a.getByRole('button', { name: '削除', exact: true }).click();
+        await a.getByRole('button', { name: '削除する', exact: true }).click();
+        await stable(a);
+        await b.waitForFunction(() =>
+          document.querySelectorAll('#hidden-tasks .hidden-task').length === 1
+          && document.querySelector('#hidden-list')?.textContent.includes('1件'),
+        );
+        assert.equal(await b.evaluate(() => window.qaPeerChanges), 2);
+        assert.equal(await b.locator('#hidden-tasks .hidden-task .name').textContent(), '架空変更後');
+        assert.ok(await b.locator('#hidden-tasks .hidden-task .name').evaluate(el => el === document.activeElement));
+        // 3. A failed save in tab A must not notify tab B.
+        await a.evaluate(() => {
+          PaletteStore.write = async () => { throw new Error('disk full'); };
+        });
+        await a.locator('#hidden-tasks .hidden-task .name').click();
+        await a.locator('dialog[open]').getByLabel('タスク名', { exact: true }).fill('保存失敗名');
+        await a.getByRole('button', { name: '保存', exact: true }).click();
+        await a.getByText('未保存・対処', { exact: true }).waitFor();
+        await b.waitForTimeout(150);
+        assert.equal(await b.evaluate(() => window.qaPeerChanges), 2);
+        assert.equal(await b.locator('#hidden-tasks .hidden-task .name').textContent(), '架空変更後');
+      } finally { await ctx.close(); }
+    }
+    console.log('PASS #137/#139: storage dialog UX and hidden-task cross-tab sync');
   } finally { await browser.close(); }
 }
 

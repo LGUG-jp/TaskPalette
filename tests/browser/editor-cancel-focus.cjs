@@ -643,8 +643,166 @@ test('#135 long hidden names scroll inside the card and return by ID without los
     assert.deepEqual(await size(), before);
     assert.ok(await panel.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight > n.clientHeight));
     const rows = panel.locator('.hidden-task');
-    await rows.nth(1).locator('button').press('Enter'); await stable();
+    await rows.nth(1).locator('.hidden-task-return').press('Enter'); await stable();
     assert.equal(await p.locator('#tasks .entry').getAttribute('data-item-id'), ids[1]);
     assert.deepEqual(await rows.evaluateAll(ns => ns.map(n => n.dataset.itemId)), [ids[0], ids[2]]);
-    assert.ok(await focused(rows.last().locator('button')));
+    assert.ok(await focused(rows.last().locator('.hidden-task-return')));
   }));
+
+test('#139 hidden task names open editor, preserve hidden state on save, and handle return/delete/focus by ID', () =>
+  withPage(async ({ p, modal, field, click, close, saved, stable, addTask }) => {
+    await addTask('同じ名前');
+    await addTask('同じ名前');
+    const ids = await p.locator('#tasks .entry').evaluateAll(rows => rows.map(row => row.dataset.itemId));
+    const toggle = p.locator('#hidden-list'), panel = p.locator('#hidden-tasks');
+    for (const id of ids) {
+      await p.locator('#tasks .entry[data-item-id="' + id + '"] .name').click();
+      await click('今日はしない'); await stable();
+    }
+    await toggle.click();
+    const rowById = id => panel.locator('.hidden-task[data-item-id="' + id + '"]');
+
+    // Open the second duplicate by keyboard Space, verify header actions and layout across viewports.
+    await rowById(ids[1]).locator('.name').focus();
+    await p.keyboard.press('Space');
+    assert.deepEqual(await modal.locator('.line button').allTextContents(), ['今日に戻す', '削除', '保存', '閉じる']);
+    for (const [width, height] of [[1920, 1080], [420, 568], [320, 568]]) {
+      await p.setViewportSize({ width, height });
+      assert.ok(await modal.evaluate(d => d.scrollWidth <= d.clientWidth), 'no horizontal scroll in editor at ' + width);
+      assert.ok(await panel.evaluate(n => n.scrollWidth <= n.clientWidth), 'no horizontal scroll in hidden list at ' + width);
+    }
+    await p.setViewportSize({ width: 1920, height: 900 });
+
+    // Edit all fields and save: task remains hidden and focus returns to the same hidden row.
+    await field('タスク名').fill('同じ名前（2件目更新）');
+    await field('締め切り（任意）').fill('2027-04-05');
+    await field('メモ（任意）').fill('非表示タスクの架空メモ');
+    await click('回答待ち');
+    await click('ヘビー');
+    await click('保存'); await stable();
+    assert.equal(await p.locator('#tasks .entry').count(), 0);
+    assert.equal(await rowById(ids[1]).locator('.name').textContent(), '同じ名前（2件目更新）');
+    assert.equal(await rowById(ids[0]).locator('.name').textContent(), '同じ名前');
+    assert.ok(await focused(rowById(ids[1]).locator('.name')));
+
+    // Close via Escape and via 閉じる: focus returns to the same hidden row.
+    await p.keyboard.press('Enter');
+    assert.equal(await field('メモ（任意）').inputValue(), '非表示タスクの架空メモ');
+    assert.equal(await field('締め切り（任意）').inputValue(), '2027-04-05');
+    await p.keyboard.press('Escape');
+    assert.equal(await modal.count(), 0);
+    assert.ok(await focused(rowById(ids[1]).locator('.name')));
+    await rowById(ids[1]).locator('.name').click();
+    await close();
+    assert.ok(await focused(rowById(ids[1]).locator('.name')));
+
+    // Return with unsaved edits prompts confirmation; confirming discards draft and moves focus to active list.
+    await rowById(ids[1]).locator('.name').click();
+    await field('メモ（任意）').fill('破棄される変更');
+    await click('今日に戻す');
+    const resume = modal.getByRole('button', { name: '編集に戻る', exact: true });
+    assert.ok(await resume.isVisible());
+    assert.ok(await focused(resume));
+    await resume.click();
+    assert.equal(await field('メモ（任意）').inputValue(), '破棄される変更');
+    await click('今日に戻す');
+    await click('破棄して進む'); await stable();
+    assert.equal(await modal.count(), 0);
+    assert.equal(await p.locator('#tasks .entry').count(), 1);
+    assert.ok(await focused(p.locator('#tasks .entry[data-item-id="' + ids[1] + '"] .name')));
+
+    // Delete the remaining hidden task via confirmation (cancel preserves draft, confirm removes cleanly).
+    await rowById(ids[0]).locator('.name').click();
+    await field('タスク名').fill('保存しない別名');
+    await click('削除');
+    const cancel = modal.getByRole('button', { name: 'キャンセル', exact: true });
+    assert.ok(await focused(cancel));
+    await cancel.click();
+    assert.equal(await field('タスク名').inputValue(), '保存しない別名');
+    await click('削除');
+    await click('削除する'); await stable();
+    assert.equal(await panel.locator('.hidden-task').count(), 0);
+    assert.ok(await focused(toggle));
+    await p.reload(); await stable();
+    const doc = JSON.parse((await saved()).json);
+    assert.ok(doc.items.find(t => t.id === ids[0]).deletedAt);
+    assert.equal(doc.items.find(t => t.id === ids[1]).note, '非表示タスクの架空メモ');
+  }));
+
+test('#139 midnight auto-return during hidden-task confirmation prevents duplicate return and updates action', () =>
+  withPage(async ({ p, modal, field, click, saved, stable, addTask }) => {
+    await addTask('日付またぎ架空タスク');
+    await p.locator('#tasks .name').click();
+    await click('今日はしない'); await stable();
+    await p.locator('#hidden-list').click();
+    await p.locator('#hidden-tasks .hidden-task .name').click();
+    await field('メモ（任意）').fill('未保存メモ');
+    await click('今日に戻す');
+    // Advance past midnight so the task automatically returns while confirmation is open.
+    await p.clock.fastForward(16 * 60 * 60 * 1000);
+    await stable();
+    await click('破棄して進む');
+    // Must not execute a duplicate return; resumes editor with updated action label.
+    assert.equal(await modal.count(), 1);
+    assert.equal(await field('メモ（任意）').inputValue(), '未保存メモ');
+    assert.deepEqual(await modal.locator('.line button').allTextContents(), ['今日はしない', '削除', '保存', '閉じる']);
+    const doc = JSON.parse((await saved()).json);
+    assert.equal(doc.events.filter(e => e.op === 'return').length, 1);
+  }));
+
+for (const inputMode of ['space', 'pointer', 'touch']) {
+  test('#139 pressing 今日に戻す across midnight (' + inputMode + ') never reverses into 今日はしない', () =>
+    withPage(async ({ p, modal, click, saved, stable, addTask }) => {
+      await p.clock.setFixedTime(new Date('2026-12-28T23:59:59+09:00'));
+      await addTask('境界架空タスク');
+      await p.locator('#tasks .name').click();
+      await click('今日はしない'); await stable();
+      await p.locator('#hidden-list').click();
+      await p.locator('#hidden-tasks .hidden-task .name').click();
+      const secondary = modal.locator('.line button').first();
+      assert.equal(await secondary.textContent(), '今日に戻す');
+      let cdp;
+      if (inputMode === 'space') {
+        await secondary.focus();
+        await p.keyboard.down('Space');
+      } else if (inputMode === 'pointer') {
+        const box = await secondary.boundingBox();
+        await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await p.mouse.down();
+      } else {
+        const box = await secondary.boundingBox();
+        cdp = await p.context().newCDPSession(p);
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }],
+        });
+      }
+      await p.clock.setFixedTime(new Date('2026-12-29T00:00:00+09:00'));
+      await p.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await stable();
+      assert.equal(await secondary.textContent(), '今日はしない');
+      if (inputMode === 'space') await p.keyboard.up('Space');
+      else if (inputMode === 'pointer') await p.mouse.up();
+      else {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      }
+      await stable();
+      // Activation started as 今日に戻す must be cancelled rather than running 今日はしない.
+      assert.equal(await modal.count(), 1);
+      assert.equal(await p.locator('#tasks .entry').count(), 1);
+      assert.equal(await p.locator('#hidden-tasks .hidden-task').count(), 0);
+      const doc = JSON.parse((await saved()).json);
+      assert.deepEqual(
+        doc.events.filter(e => ['register', 'hide', 'return'].includes(e.op)).map(e => [e.op, e.day]),
+        [['register', '2026-12-28'], ['hide', '2026-12-28'], ['return', '2026-12-29']],
+      );
+      // A fresh explicit click on the updated button still works normally.
+      await secondary.click(); await stable();
+      assert.equal(await modal.count(), 0);
+      assert.equal(await p.locator('#tasks .entry').count(), 0);
+      assert.equal(await p.locator('#hidden-tasks .hidden-task').count(), 1);
+    }));
+}
+
+

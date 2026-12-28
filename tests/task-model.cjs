@@ -152,3 +152,20 @@ test('add prepends new tasks to the top while preserving relative order and tomb
   assert.equal(removed.updated,removedUpdated);
   assert.deepEqual(T.active(D.parse(JSON.stringify(d))).map(t=>t.id),[newest.id,second.id,first.id]);
 });
+
+test('#139 removing a hidden task tombstones it without a duplicate hide event and never resumes',()=>{
+  const d=D.empty(), t1=time('2026-12-22'), t2=time('2026-12-23');
+  const task=T.add(d,'非表示から削除する架空タスク',t1);
+  task.note='削除で消えるメモ';
+  D.action(d,task.id,'hide',t1);
+  const eventsBefore=d.events.length;
+  assert.equal(T.remove(d,task,t1),true);
+  assert.equal(d.events.length,eventsBefore,'already hidden task must not append a second hide event');
+  assert.ok(task.deletedAt);
+  assert.equal('note' in task,false);
+  assert.equal(T.remove(d,task,t1),false,'removing an already deleted task is a no-op');
+  const parsed=D.parse(D.exportJSON(d));
+  assert.equal(T.resume(parsed,t2),false);
+  assert.deepEqual(T.active(parsed),[]);
+});
+

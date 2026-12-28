@@ -403,6 +403,24 @@ html[data-screen-masked] dialog:not(#screen-mask)::backdrop { visibility:hidden 
   display:inline-flex; align-items:center; justify-content:center; gap:6px;
   color:#42571e; font-weight:700; background:#edf1d3;
 }
+/* Transient local registration receipt; does not reserve dashboard space. */
+.routine-registration-toast {
+  position:fixed; z-index:5; top:16px; left:50%; transform:translateX(-50%);
+  width:max-content; max-width:calc(100vw - 24px); pointer-events:none;
+  text-align:center; overflow-wrap:anywhere; font-size:var(--small); font-weight:600;
+  color:#473a18; background:#fff9df; border:1px solid #c8a35a; border-radius:12px;
+  box-shadow:0 3px 18px #53431f33; padding:10px 16px;
+}
+.routine-registration-toast:empty { padding:0; border:0; background:transparent; box-shadow:none }
+body:has(dialog[open]) .routine-registration-toast { visibility:hidden }
+@media (prefers-reduced-motion:no-preference) {
+  .routine-registration-toast:not(:empty):not(.no-motion) { animation:routine-registration-arrive .24s ease-out }
+  @keyframes routine-registration-arrive {
+    from {opacity:0; transform:translate(-50%,-6px)}
+    to {opacity:1; transform:translate(-50%,0)}
+  }
+}
+@media (forced-colors:active) { .routine-registration-toast:not(:empty) { border:2px solid CanvasText } }
 /* When a dialog owns the top layer, keep its copy in the same corner. */
 body:has(dialog[open] > .hide-screen) #hide-screen { visibility:hidden }
 dialog > .hide-screen {

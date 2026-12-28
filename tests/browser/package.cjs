@@ -133,6 +133,7 @@ async function scenario(p,kind){
   await p.getByLabel('土日',{exact:true}).check();await p.getByLabel('祝日',{exact:true}).check();
   assert.match(await p.locator('.routine-editor .preview').innerText(),/2027-01-01.+2027-01-04/);
   await button(p,'このルーチンを追加').click();await ready(p);
+  assert.match(await p.locator('.routine-registration-toast').textContent(),/待機中・次回 2027\/01\/04 00:00/);
   assert.equal(await p.getByRole('checkbox',{name:routine+'を完了',exact:true}).count(),0);
   await p.clock.setFixedTime(new Date(today));await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await ready(p);
   assert.equal(await p.getByRole('checkbox',{name:routine+'を完了',exact:true}).count(),1);

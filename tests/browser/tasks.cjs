@@ -269,7 +269,8 @@ async function reviewRegressions(ctx) {
   const close = () => p.locator('dialog form[method=dialog] button').click();
   await ready();
   if (await p.locator('#welcome-dialog').count()) await p.locator('#welcome-start').click();
-  for (const name of ['架空A', '架空B', '架空C']) {
+  // Preserve the fixture's visible A/B/C order with new tasks prepended (#130).
+  for (const name of ['架空C', '架空B', '架空A']) {
     await p.locator('#add input').fill(name);
     await p.locator('#add input').press('Enter');
   }
@@ -311,7 +312,10 @@ async function reviewRegressions(ctx) {
   await choice('保存').click(); await ready();
   assert.equal(await p.evaluate(() => window.writes), 1);
   const committed = await stored();
-  assert.deepEqual([committed.items[0].progress, committed.items[0].weight], [2, 0]);
+  const ids = await p.locator('#tasks .entry').evaluateAll(es=>es.map(e=>e.dataset.itemId));
+  const target = committed.items.find(item=>item.id===ids[0]);
+  assert.equal(target.name,'架空A');
+  assert.deepEqual([target.progress, target.weight], [2, 0]);
   assert.equal(committed.badgeFacts.filter(f => f.kind === 'hold').length, 1);
   // Capture handlers from the rendered document, then replace it through the real restore UI.
   await row.locator('.task-progress').click();
@@ -323,14 +327,15 @@ async function reviewRegressions(ctx) {
   await close();
   await p.locator('#storage').click();
   const raw = (await exportJSON(p)).toString('utf8');
-  const fixture = await p.evaluate(raw => {
+  const fixture = await p.evaluate(({raw,ids}) => {
     const doc = PaletteData.parse(raw);
-    doc.items[0].due = '2028-02-29';
-    doc.items[0].weight = 3;
-    PaletteData.action(doc, doc.items[1].id, 'hide', new Date('2000-01-01T12:00:00'));
-    PaletteData.action(doc, doc.items[2].id, 'hide');
+    const target = doc.items.find(item=>item.id===ids[0]);
+    target.due = '2028-02-29';
+    target.weight = 3;
+    PaletteData.action(doc, ids[1], 'hide', new Date('2000-01-01T12:00:00'));
+    PaletteData.action(doc, ids[2], 'hide');
     return JSON.stringify(doc);
-  }, raw);
+  }, {raw,ids});
   await p.getByLabel('ロードするデータ(JSON)を選択').setInputFiles(jsonFile('review.json', fixture));
   await p.getByRole('button', { name: '全件を置き換える' }).click();
   await p.getByText('復元しました。', { exact: true }).waitFor();

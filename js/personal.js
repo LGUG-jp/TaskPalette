@@ -17,7 +17,7 @@ const readCommittedGrowth = (() => {
     const projected=PaletteBadges.project(target);
     badgeState={...projected,earned:target.badgeAwards||{}};
     badgeTail=target.events.at(-1);badgeFacts=target.badgeFacts;savedNote=target.note;
-    badges.clear();
+    badges.clear(); routineNotice.clear();
   }
   let doc = D.empty(),
     db,
@@ -186,6 +186,10 @@ const readCommittedGrowth = (() => {
   }
   dialog.addEventListener('close', refreshPeer);
   const journal = growthControls(growth.read, () => doc.settings.animations !== false);
+  const routineNotice = PaletteRoutineNotice.create({
+    enabled:()=>personal() && ready && readable && !corrupt && !storageOp && !failure && !PaletteWelcome.isOpen(),
+    motion:()=>doc.settings.animations !== false,
+  });
   const badges=badgeControls({read:()=>badgeState,enabled:()=>personal() && ready && readable && !corrupt,
     motion:()=>doc.settings.animations!==false,blocked:()=>!!storageOp||!!failure||PaletteWelcome.isOpen()});
   const quoteView = quoteControls({
@@ -363,6 +367,7 @@ const readCommittedGrowth = (() => {
           const nextBadges=changed ? PaletteBadges.project(snapshot) : badgeState;
           const fresh=changed ? Object.keys(nextBadges.earned).filter(id=>!badgeState.earned[id]) : [];
           const announce=personal() && ready && !storageOp && n>quietThrough;
+          const registered=announce ? PaletteRoutineNotice.capture(snapshot.items,newEvents) : [];
           snapshot.badgeAwards=nextBadges.earned;
           const json = JSON.stringify(snapshot), bytes = D.byteLength(json), prefs = growthPrefs(doc.settings);
           if (!D.canSaveBytes(bytes, savedBytes, lastUserRevision <= saved))
@@ -399,6 +404,9 @@ const readCommittedGrowth = (() => {
           }
           if(changed) badges.refresh();
           if(announce) badges.notify(fresh);
+          // Only an acknowledged local write can produce a registration receipt.
+          // A notification failure must not turn a committed write into a save error.
+          try { routineNotice.show(registered); } catch { routineNotice.clear(); }
           if(n===revision) finishMask();
         } catch (e) {
           const conflict=e.name==='RevisionConflictError';
@@ -436,7 +444,7 @@ const readCommittedGrowth = (() => {
             continue;
           }
           feedback.clear();
-          levelNotices.clear();
+          levelNotices.clear(); routineNotice.clear();
           failure =
             '保存できません。入力はこの画面に残っています。JSONで退避できます。 ' +
             (e.name === 'QuotaExceededError'
@@ -847,7 +855,7 @@ const readCommittedGrowth = (() => {
     const keepSettings = dialog.open && dialog.contains(modeSelect);
     syncModeControls();
     feedback.clear();
-    levelNotices.clear();badges.clear();badges.refresh();
+    levelNotices.clear();badges.clear();routineNotice.clear();badges.refresh();
     if (personal()) render();
     else {
       if (composingNote) {

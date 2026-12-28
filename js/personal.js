@@ -63,17 +63,30 @@ const readCommittedGrowth = (() => {
     () => doc.settings.animations !== false, personal);
   // This is only a same-path *invalidation*. Re-read the actual generation
   // from IndexedDB, never accept document content from another tab's message.
-  let channel, peerChange = false, peerReplacement = false, peerRead = false, draggingRow = false, published;
+  let channel, peerChange = false, peerReplacement = false, peerRead = false, draggingRow = false, dragRefreshPending = false, published;
   // Rebuilding a list during a native drag detaches the drag source. Let the
   // gesture finish first; a local drop still uses the normal generation check.
   document.addEventListener('dragstart', e => {
-    if (e.target.closest?.('#tasks .task-grip, #routines .task-grip')) draggingRow=true;
+    if (!e.defaultPrevented && e.target.closest?.('#tasks .task-grip, #routines .task-grip')) draggingRow=true;
   });
   function endDrag() {
     if (!draggingRow) return;
     draggingRow=false;
+    // A redraw may detach the source and prevent native dragend bubbling.
+    // Release the level notice's independent drag pause as well.
+    levelNotices.finishDrag();
+    const redraw=dragRefreshPending;
+    dragRefreshPending=false;
     syncDashboardLock();
-    queueMicrotask(refreshPeer);
+    queueMicrotask(()=>{
+      // If a clock-driven write conflicted, first adopt the winning generation
+      // under the existing deferred-day lock rather than repainting stale data.
+      if(redraw && personal()) {
+        if(deferredDay===null) renderPreservingListFocus();
+        else dragRefreshPending=true; // adoption or a confirmed read failure will redraw
+      }
+      refreshPeer();
+    });
   }
   // Let the list process a real drop before blocking further input.
   document.addEventListener('drop',endDrag);
@@ -173,6 +186,7 @@ const readCommittedGrowth = (() => {
       if (version===deferredDay) {
         failure='最新の保存内容を確認できません。画面の内容をJSONで退避し、再読込してください。';
         clearDeferredDay();
+        if(dragRefreshPending && personal()) renderPreservingListFocus();
       }
     } finally {
       peerRead=false;
@@ -771,7 +785,7 @@ const readCommittedGrowth = (() => {
     el[prop] = (e) => (personal() ? fn(e) : mock?.call(el, e));
   }
   const order = (a, b) => a.order - b.order || a.id.localeCompare(b.id);
-  const tasks = taskControls({getDoc: () => doc, commit: () => { feedback.clearListAccents();rememberEvidence();mark();render(); }, button, confirmEditorAction});
+  const tasks = taskControls({getDoc: () => doc, commit: () => { feedback.clearListAccents();rememberEvidence();mark();render(); }, button, confirmEditorAction, cancelDrag:endDrag});
   const countdowns=countdownControls({getDoc:()=>doc,commit:()=>{rememberEvidence();mark();render();},button});
   const history=historyControls({getDoc:()=>doc,commit:()=>{rememberEvidence();feedback.undo(doc);PaletteRoutines.sync(doc);mark();render();},button});
   const activity=activityControls({getDoc:()=>doc,button,back:()=>{ $('#guide').click();$('#activity-open')?.focus(); }});
@@ -784,7 +798,7 @@ const readCommittedGrowth = (() => {
     else feedback.clearListAccents();
     if(failure) feedback.clear();
     rememberEvidence();PaletteRoutines.sync(doc);mark();render();
-  },button,confirmEditorAction});
+  },button,confirmEditorAction,cancelDrag:endDrag});
   function scheduleWake() {
     clearTimeout(wakeTimer);
     if (!personal() || !Number.isFinite(routineWakeAt)) return;
@@ -807,6 +821,10 @@ const readCommittedGrowth = (() => {
       .map((t) => t.name);
     weightTheme = Number(doc.settings.theme === 'piyochiku');
     privateMode = doc.settings.privateMode;
+    // A passive redraw can otherwise detach the native drag source before
+    // dragend, leaving the insertion/drop highlight and peer lock behind.
+    dragRefreshPending=false;
+    tasks.cancelDrag();routines.cancelDrag();
     $('#tasks').replaceChildren();
     const midnight=new Date(); midnight.setHours(24,0,0,0);
     routineWakeAt=Math.min(midnight.getTime(),routines.render());
@@ -857,6 +875,7 @@ const readCommittedGrowth = (() => {
   }
   modeSelect.onchange = () => {
     history.clearQuick();
+    tasks.cancelDrag();routines.cancelDrag();
     const keepSettings = dialog.open && dialog.contains(modeSelect);
     syncModeControls();
     feedback.clear();
@@ -1134,6 +1153,13 @@ const readCommittedGrowth = (() => {
   // Peer refresh and clock-driven updates are both passive redraws. Retain
   // focus by item identity without overriding a user-directed focus change.
   function renderPreservingListFocus() {
+    if(draggingRow){
+      // Do not detach the source (and lose dragend) in the middle of a native
+      // gesture. Invalidate both possible destinations until the redraw.
+      dragRefreshPending=true;
+      tasks.invalidateDrag();routines.invalidateDrag();
+      return;
+    }
     const refocus=restoreListFocus();
     render();
     refocus?.();

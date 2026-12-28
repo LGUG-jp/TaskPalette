@@ -1,5 +1,5 @@
 // Personal routines UI; domain/date functions are shared by the preview, display and actions.
-function routineControls({ getDoc, commit, button, confirmEditorAction }) {
+function routineControls({ getDoc, commit, button, confirmEditorAction, cancelDrag }) {
   const C = PaletteCalendar,
     R = PaletteRoutines,
     list = $('#routines'),
@@ -67,7 +67,7 @@ function routineControls({ getDoc, commit, button, confirmEditorAction }) {
     if (actions.contains(previous) && previous.disabled)
       (actions.querySelector('button:enabled') || dialog.querySelector('form[method=dialog] button')).focus();
   }
-  const bind = listReorder(list, active, move);
+  const bind = listReorder(list, active, move, {onCancel:cancelDrag});
   function content(title) {
     show(title, []);
     const box = $('#contents');
@@ -428,6 +428,7 @@ function routineControls({ getDoc, commit, button, confirmEditorAction }) {
     name.focus();
   }
   function render() {
+    bind.cancel(); // also covers a direct waiting-list toggle
     const groups = R.list(getDoc());
     refreshMove(groups.active);
     list.replaceChildren();
@@ -501,6 +502,8 @@ function routineControls({ getDoc, commit, button, confirmEditorAction }) {
   return {
     edit,
     render,
+    cancelDrag:bind.cancel,
+    invalidateDrag:bind.invalidate,
     refreshPreview,
     toggle() {
       expanded = !expanded;

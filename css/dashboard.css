@@ -153,6 +153,22 @@ dialog::backdrop { background:#26361c66 }
 #tasks .drop-after::after, #routines .drop-after::after { bottom:-1.5px }
 #tasks .entry:first-child.drop-before::before, #routines .entry:first-child.drop-before::before { top:0 }
 #tasks .entry:last-child.drop-after::after, #routines .entry:last-child.drop-after::after { bottom:0 }
+/* Alternate drop destination: use an overlay so the button/card dimensions
+   and the underlying accessible button name do not change during a drag. */
+#hidden-list.drop-target-ready { position:relative }
+.task-defer-drop-hint {
+  position:absolute; inset:0; display:grid; place-items:center;
+  pointer-events:none; border:2px dashed var(--olive); border-radius:inherit;
+  color:var(--ink); background:#fff5d5; font-weight:700; font-size:var(--small);
+  padding-inline:5px; line-height:1.15;
+}
+#hidden-list.drop-target-over .task-defer-drop-hint {
+  border:3px solid var(--focus); background:#dcecc4;
+}
+@media (forced-colors:active) {
+  .task-defer-drop-hint { background:Canvas; color:CanvasText; border-color:CanvasText }
+  #hidden-list.drop-target-over .task-defer-drop-hint { background:Highlight; color:HighlightText; border-color:Highlight; forced-color-adjust:none }
+}
 #contents .task-dialog-name { margin:0 0 8px; padding:6px 10px; background:var(--wash); border-radius:var(--control); font-weight:bold; line-height:1.45; white-space:normal; overflow-wrap:anywhere }
 #contents .task-choice-group { display:flex; flex-wrap:wrap; gap:6px; white-space:normal; line-height:1.4 }
 #contents .task-choice { display:inline-flex; align-items:center; gap:6px }

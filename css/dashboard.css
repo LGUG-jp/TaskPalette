@@ -119,9 +119,13 @@ dialog::backdrop { background:#26361c66 }
 .status-1 { background:#3686d6 }
 .status-2 { background:#9165bb }
 .status-3 { background:#e88b30 }
-#tasks .entry { border-radius:8px; padding-inline:6px }
+/* Keep the same row height for short and wrapped names, including at low viewport heights. */
+#tasks .entry { border-radius:8px; padding-inline:6px; min-height:calc(2.5em + 3px) }
 #tasks .entry:hover { box-shadow:inset 0 0 0 1px #b19758 }
-#tasks .name { flex:1 }
+#tasks .name {
+  flex:1; min-height:32px; padding-block:0; white-space:normal; line-height:1.25;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+}
 #tasks .weight-icon { margin-left:auto }
 #plans .name { flex:1 }
 #plans .entry { min-width:0 }
@@ -165,6 +169,10 @@ dialog::backdrop { background:#26361c66 }
 #contents .task-danger { background:#fdecec; border-color:#c96d68; color:#8f241e }
 #contents .task-danger:hover:enabled { background:#f9d8d6 }
 #contents .hidden-task { display:flex; align-items:center; gap:8px; justify-content:space-between }
+#contents .hidden-task-guide {
+  margin:0; padding:10px 14px; border-radius:var(--control); background:var(--wash);
+  font-size:var(--small); line-height:1.55; word-break:keep-all;
+}
 .done-dot { color:#418143 }
 
 /* 周期を色と文字の双方で識別。展開時もカード自体のグリッド寸法は変えない。 */
@@ -384,3 +392,43 @@ button.settings-link:focus-visible {outline-offset:-3px}
 @media (prefers-reduced-motion:reduce) {
   .quick-undo { animation:none }
 }
+
+/* Start hidden in the HTML. Keep layout and form state, including in open
+   modal dialogs, while hiding every other surface and any late notifications. */
+body[hidden] { display:none }
+html[data-screen-masked] { overflow:hidden }
+html[data-screen-masked] body > :not(#screen-mask),
+html[data-screen-masked] dialog:not(#screen-mask)::backdrop { visibility:hidden !important }
+.hide-screen {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  color:#42571e; font-weight:700; background:#edf1d3;
+}
+/* When a dialog owns the top layer, keep its copy in the same corner. */
+body:has(dialog[open] > .hide-screen) #hide-screen { visibility:hidden }
+dialog > .hide-screen {
+  position:fixed; top:calc(4px + clamp(23px,3.25vh,30px)); right:1.5%;
+  transform:translateY(-50%);
+}
+/* Preserve the editor's scrollport, including space for validation messages. */
+@media (max-height:670px) {
+  dialog > .hide-screen { top:4px; transform:none; padding-block:2px }
+}
+@media (max-width:1100px), (max-height:670px) {
+  .welcome-dialog > .hide-screen { position:static; transform:none; display:flex; margin:0 16px 16px auto }
+}
+@media (max-height:460px) {
+  dialog > .hide-screen { position:static; transform:none; display:flex; margin:12px 0 0 auto; flex:none }
+}
+#screen-mask, #screen-mask::backdrop { background:var(--paper) }
+#screen-mask {
+  position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none;
+  margin:0; padding:20px; border:0; border-radius:0; overflow:auto; overscroll-behavior:contain;
+}
+#screen-mask[open] { display:flex }
+.mask-content { display:grid; margin:auto; justify-items:center; text-align:center; gap:16px }
+.mask-content img { width:auto; height:clamp(84px,21vh,180px); object-fit:contain }
+#mask-title { font-size:clamp(26px,4vh,36px); outline:none }
+.mask-content p { margin:0; text-wrap:balance }
+#mask-warning { max-width:30em; font-size:var(--small); color:var(--rust); font-weight:bold }
+#mask-warning:empty { display:none }
+.mask-content button { margin-top:6px; font-size:1rem; padding:10px 24px }

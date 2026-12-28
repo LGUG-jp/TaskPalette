@@ -44,7 +44,7 @@ const readCommittedGrowth = (() => {
   // Propagate only hiding. A tab that may be shared must never be revealed by
   // another tab. Do not save stale documents or adopt the other tab's token.
   window.addEventListener('storage', e=>{
-    if(e.storageArea!==localStorage || e.key!==maskKey || !e.newValue) return;
+    if(e.key!==maskKey || !e.newValue || e.storageArea!==localStorage) return;
     peerMaskEpoch++;
     doc.settings.privateMode=true;
     if(ready && personal()) countdowns.render();
@@ -1039,6 +1039,10 @@ const readCommittedGrowth = (() => {
   notice.onclick = manage;
   PaletteWelcome.init({
     helpButton: $('#help'),
+    getExtraNotes: () => [
+      '画面共有の前に、右上の「全体を隠す」で編集中の内容や通知も隠せます。同じブラウザー・保存先の別タブでも目隠しを確認し、共有後はタブごとに「目隠しを解除」を押してください。',
+      '予定だけを隠すには、カウントダウンの目のボタンを使います。どちらも端末内のデータやJSONファイルの内容は保護しません。',
+    ],
     isBusy: () => !!storageOp,
     hasBlockingOverlay: () => dialog.open,
     getAfterAutoCloseFocus: () => (personal() ? $('#add input') : null),

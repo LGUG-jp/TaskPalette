@@ -167,6 +167,8 @@ async function main() {
     assert.match(bodyText, /データはこのブラウザに保存されます。/);
     assert.match(bodyText, /セーブ・ロード/);
     assert.match(bodyText, /JSON/);
+    assert.match(bodyText, /全体を隠す.*目隠しを解除/);
+    assert.match(bodyText, /カウントダウンの目/);
     assert.doesNotMatch(bodyText, /経験値|成長するよ|レベルアップ/);
 
     await assertWaveLoaded(p, 'motion', 'piyochiku-wave.webp');
@@ -218,11 +220,21 @@ async function main() {
     // キーボードフォーカストラップ（Tab / Shift+Tab 循環）
     assert.equal(await p.evaluate(() => document.activeElement?.id), 'welcome-start');
     await p.keyboard.press('Tab');
+    assert.ok(await p.evaluate(() => document.activeElement?.matches('#welcome-dialog .hide-screen')));
+    await p.keyboard.press('Enter');
+    await p.getByRole('button', { name: '目隠しを解除', exact: true }).waitFor();
+    assert.ok(await dialog.isHidden());
+    await p.getByRole('button', { name: '目隠しを解除', exact: true }).click();
+    assert.ok(await dialog.isVisible());
+    assert.ok(await p.evaluate(() => document.activeElement?.matches('#welcome-dialog .hide-screen')));
+    await p.keyboard.press('Tab');
     assert.equal(await p.evaluate(() => document.activeElement?.id), 'welcome-close');
     await p.keyboard.press('Tab');
     assert.equal(await p.evaluate(() => document.activeElement?.id), 'welcome-start');
     await p.keyboard.press('Shift+Tab');
     assert.equal(await p.evaluate(() => document.activeElement?.id), 'welcome-close');
+    await p.keyboard.press('Shift+Tab');
+    assert.ok(await p.evaluate(() => document.activeElement?.matches('#welcome-dialog .hide-screen')));
     await p.keyboard.press('Shift+Tab');
     assert.equal(await p.evaluate(() => document.activeElement?.id), 'welcome-start');
 

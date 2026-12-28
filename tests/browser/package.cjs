@@ -159,6 +159,11 @@ async function scenario(p,kind){
   const first=p.locator('#tasks .entry').filter({hasText:'架空のタスク 1'}).first();
   await first.locator('.name').click();
   await p.getByLabel('メモ（任意）',{exact:true}).fill('架空のタスク用メモ🐣');
+  await button(p,'全体を隠す').click();
+  await decode(p,'#screen-mask img');
+  assert.ok(await p.locator('main').isHidden() && await p.locator('.task-editor').isHidden());
+  await button(p,'目隠しを解除').click();
+  assert.equal(await p.getByLabel('メモ（任意）',{exact:true}).inputValue(),'架空のタスク用メモ🐣');
   await button(p,'保存').click();await ready(p);
   await first.locator('.task-weight').click();
   await p.getByRole('button',{name:/^ライト/}).click();await ready(p);

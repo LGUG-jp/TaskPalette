@@ -198,12 +198,14 @@ function taskControls({getDoc, commit, button, confirmEditorAction}) {
     const panel=$('#contents').querySelector('[data-task-hidden-list]');
     if(!dialog.open || !panel) return;
     const hidden=items.filter(t=>t.kind==='task'&&!t.deletedAt&&states.get(t.id)==='hidden');
-    const rows=[...panel.children];
+    const rows=panel.querySelectorAll('.hidden-task');
     if(panel.hasChildNodes() && rows.length===hidden.length && hidden.every((t,i)=>
       rows[i].dataset.itemId===t.id && rows[i].firstChild.textContent===t.name)) return;
     const focusedId=panel.contains(document.activeElement)
       ? document.activeElement.closest('.hidden-task')?.dataset.itemId : null;
     panel.replaceChildren();
+    if(hidden.length) panel.append(element('p',
+      '今日だけ非表示にしています。明日、一覧に戻ります。締め切りは変わりません。','hidden-task-guide'));
     for(const t of hidden) {
       const row=element('p','','hidden-task');row.dataset.itemId=t.id;
       row.append(element('span',t.name),button('今日に戻す',()=>{

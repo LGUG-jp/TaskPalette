@@ -175,6 +175,9 @@ async function main() {
     await button('このルーチンを追加').click();await ready();
     await row('架空のスキップ','routines').locator('.name').click();
     await button('今回はしない').click();await ready();await count(0);assert.equal(await draws(),0);
+    // Quick-add scrolled to the end. Measure after keyboard focus has brought
+    // the first row into view so the comparison isolates the fade itself.
+    await row('架空タスク 1').locator('input').focus();
     const y1=(await row('架空タスク 1').boundingBox()).y, y2=(await row('架空タスク 2').boundingBox()).y;
     await complete('架空タスク 1',normalRoll,true);await count(1);
     await p.waitForSelector('.completion-ghost');

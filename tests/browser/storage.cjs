@@ -459,6 +459,147 @@ async function storageReview(url, errors) {
   } finally {await browser.close();}
 }
 
+// Verify save/load dialog focus visibility on short viewports, narrow-width
+// layout stability, and retry-in-progress status styling (#137).
+async function storageDialogUx(url, errors) {
+  const browser = await chromium.launch({executablePath:exe, args:['--no-sandbox','--disable-dev-shm-usage']});
+  try {
+    for (const cfg of [
+      { name: '320x480', width: 320, height: 480, mask: false },
+      { name: '640x360-mask', width: 640, height: 360, mask: true },
+    ]) {
+      const ctx = await browser.newContext({ viewport: { width: cfg.width, height: cfg.height }, timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+      try {
+        const p = await ctx.newPage();
+        p.setDefaultTimeout(6000);
+        p.on('pageerror', e => errors.push(String(e)));
+        await p.goto(url);
+        await stable(p);
+        if (await p.locator('#welcome-start').isVisible()) await p.locator('#welcome-start').click();
+        if (cfg.mask) {
+          await p.locator('#privacy').click();
+          await stable(p);
+        }
+        await p.locator('#storage').click();
+        const before = await p.evaluate(() => {
+          const c = document.querySelector('#contents');
+          return { clientWidth: c.clientWidth, scrollWidth: c.scrollWidth };
+        });
+        assert(before.scrollWidth <= before.clientWidth, `${cfg.name}: no horizontal scroll before selection`);
+        const input = p.locator('#storage-file');
+        await input.focus();
+        const sample = await p.evaluate(() => {
+          const d = PaletteData.empty();
+          PaletteData.create(d, 'task', '架空タスク', new Date());
+          d.settings.privateMode = false;
+          return JSON.stringify(d);
+        });
+        await input.setInputFiles({
+          name: 'sample.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(sample, 'utf8'),
+        });
+        await p.waitForFunction(() => !document.querySelector('.storage-load-btn').disabled);
+        const after = await p.evaluate(() => {
+          const c = document.querySelector('#contents');
+          const inp = document.querySelector('#storage-file');
+          const prev = document.querySelector('.storage-preview');
+          const cr = c.getBoundingClientRect();
+          const ir = inp.getBoundingClientRect();
+          const pr = prev.getBoundingClientRect();
+          return {
+            activeId: document.activeElement?.id,
+            clientWidth: c.clientWidth,
+            scrollWidth: c.scrollWidth,
+            boxTop: cr.top,
+            boxBottom: cr.bottom,
+            inputTop: ir.top,
+            inputBottom: ir.bottom,
+            previewTop: pr.top,
+          };
+        });
+        assert.equal(after.activeId, 'storage-file', `${cfg.name}: focus remains on file input`);
+        assert(after.inputTop >= after.boxTop && after.inputBottom <= after.boxBottom, `${cfg.name}: focused file input remains visible`);
+        assert(after.previewTop < after.boxBottom, `${cfg.name}: confirmation preview begins in view`);
+        assert(after.scrollWidth <= after.clientWidth, `${cfg.name}: no horizontal scroll after selection`);
+        await p.keyboard.press('Tab');
+        assert.equal(await p.evaluate(() => document.activeElement?.textContent), '全件を置き換える', `${cfg.name}: Tab reaches commit button`);
+        await p.keyboard.press('Shift+Tab');
+        assert.equal(await p.evaluate(() => document.activeElement?.id), 'storage-file', `${cfg.name}: Shift+Tab returns to file input`);
+      } finally { await ctx.close(); }
+    }
+
+    // Corrupt data rescue buttons must not cause horizontal overflow at 320x480.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 320, height: 480 }, timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+      try {
+        const p = await ctx.newPage();
+        p.setDefaultTimeout(6000);
+        p.on('pageerror', e => errors.push(String(e)));
+        await p.goto(url);
+        await stable(p);
+        if (await p.locator('#welcome-start').isVisible()) await p.locator('#welcome-start').click();
+        await p.evaluate(async () => {
+          const db = await PaletteStore.open();
+          try {
+            const row = await PaletteStore.read(db);
+            await PaletteStore.write(db, row ? row.revision : null, '{corrupt');
+          } finally { db.close(); }
+        });
+        await p.reload();
+        await p.waitForFunction("!document.querySelector('main').inert");
+        await p.locator('#storage').click();
+        await p.getByRole('button', { name: '元の保存内容をそのまま退避' }).waitFor();
+        const overflow = await p.evaluate(() => {
+          const c = document.querySelector('#contents');
+          return { clientWidth: c.clientWidth, scrollWidth: c.scrollWidth };
+        });
+        assert(overflow.scrollWidth <= overflow.clientWidth, '320x480 corrupt: no horizontal scroll');
+      } finally { await ctx.close(); }
+    }
+
+    // Retrying after a save failure must show busy state color until settled.
+    {
+      const ctx = await browser.newContext({ timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+      try {
+        const p = await ctx.newPage();
+        p.setDefaultTimeout(6000);
+        p.on('pageerror', e => errors.push(String(e)));
+        await p.goto(url);
+        await stable(p);
+        if (await p.locator('#welcome-start').isVisible()) await p.locator('#welcome-start').click();
+        await p.evaluate(() => {
+          window.origWrite = PaletteStore.write;
+          PaletteStore.write = async () => { throw new Error('disk full'); };
+        });
+        await p.locator('.note textarea').fill('再試行テスト');
+        await p.getByText('未保存・対処', { exact: true }).waitFor();
+        await p.locator('#storage').click();
+        assert.equal(await p.locator('#store-status').getAttribute('data-state'), 'error');
+        assert.equal(await p.locator('.storage-status').getAttribute('data-state'), 'error');
+        await p.evaluate(() => {
+          PaletteStore.write = async (...args) => {
+            await new Promise(resolve => { window.releaseRetry = resolve; });
+            return window.origWrite(...args);
+          };
+        });
+        await p.locator('#store-retry').click();
+        await p.waitForFunction(() => typeof window.releaseRetry === 'function');
+        try {
+          assert.equal(await p.locator('#store-status').textContent(), '保存を再試行中…');
+          assert.equal(await p.locator('#store-status').getAttribute('data-state'), 'busy');
+          assert.equal(await p.locator('.storage-status').getAttribute('data-state'), 'busy');
+        } finally {
+          await p.evaluate(() => window.releaseRetry());
+        }
+        await p.waitForFunction(() => document.querySelector('#store-status')?.dataset.state === 'ok');
+        assert.equal(await p.locator('.storage-status').getAttribute('data-state'), 'ok');
+      } finally { await ctx.close(); }
+    }
+    console.log('PASS #137: storage dialog focus visibility, narrow layout and retry state');
+  } finally { await browser.close(); }
+}
+
 async function main() {
   let ctx;
   let server;
@@ -888,6 +1029,7 @@ async function main() {
     assert.equal(await h2.locator('.note textarea').inputValue(), '後');
     await capacityRoundTrip(httpUrl,errors);
     for(const entry of [root,httpUrl]) await storageReview(entry,errors);
+    await storageDialogUx(httpUrl,errors);
     assert.deepEqual(errors, []);
     console.log(
       'PASS file/API・プロセス再起動、HTTP/HTTPS復元、完了取消、別タブ競合、再読込・設定・履歴・メモ、全種登録/移行、未知版拒否',

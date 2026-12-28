@@ -311,7 +311,7 @@ const readCommittedGrowth = (() => {
     if (storeStatus) {
       storeStatus.textContent =
         waiting ? '画面を閉じると別タブの更新を確認します。' : storageOp ? busyText : failure || (unsaved() ? '保存中…' : '端末内に保存済み');
-      const state = failure ? 'error' : waiting ? 'warn' : (storageOp || unsaved()) ? 'busy' : 'ok';
+      const state = waiting ? 'warn' : storageOp ? 'busy' : failure ? 'error' : unsaved() ? 'busy' : 'ok';
       storeStatus.dataset.state = state;
       storeStatus.closest('.storage-status')?.setAttribute('data-state', state);
     }
@@ -814,7 +814,16 @@ const readCommittedGrowth = (() => {
             ? '現在の目隠しを維持します。再表示はカードの目のボタンで行えます。' : '');
         preview.dataset.tone = 'confirm';
         commit.disabled = false;
-        commit.scrollIntoView?.({ block: 'nearest' });
+        if (box.scrollHeight > box.clientHeight) {
+          const boxRect = box.getBoundingClientRect();
+          const inputRect = input.getBoundingClientRect();
+          const commitRect = commit.getBoundingClientRect();
+          const pad = 6;
+          const needed = Math.max(0, commitRect.bottom - (boxRect.bottom - pad));
+          const maxDelta = Math.max(0, inputRect.top - (boxRect.top + pad));
+          const delta = Math.min(needed, maxDelta);
+          if (delta > 0) box.scrollTop += delta;
+        }
       } catch (e) {
         if (token === seq && input.isConnected && !input.disabled) {
           preview.textContent =

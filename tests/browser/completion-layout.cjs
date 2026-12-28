@@ -106,3 +106,43 @@ test('#93: completion while a quote save is awaiting acknowledgement preserves b
   assert.equal(persisted.xp,19);
   await p.reload();await ready(p);assert.equal(await p.locator('output').innerText(),'1');
 });
+
+test('先頭追加時にタスク一覧の未描画・表示中の完了ゴーストとギャップを解除し、他カードの演出は維持する',async t=>{
+  const p=await fixture(t);
+  await addTask(p,'架空A'); await addTask(p,'架空B');
+  await addRoutine(p,'架空当番A'); await addRoutine(p,'架空当番B');
+  // 1) 保存確定前の追加（未描画スナップショット）を短いリスト・scrollTop=0で検証
+  await p.evaluate(()=>{
+    const write=PaletteStore.write;
+    PaletteStore.write=async(...args)=>{
+      PaletteStore.write=write; const result=await write(...args);
+      await new Promise(r=>{window.qaReleasePending=r;}); return result;
+    };
+  });
+  await p.getByRole('checkbox',{name:'架空Bを完了',exact:true}).click();
+  await p.waitForFunction(()=>window.qaReleasePending && document.querySelector('#tasks [data-completion-gap]'));
+  assert.equal(await p.locator('#tasks').evaluate(el=>el.scrollTop===0 && el.scrollHeight<=el.clientHeight),true);
+  await p.getByLabel('タスク名',{exact:true}).fill('架空C');
+  await p.getByLabel('タスク名',{exact:true}).press('Enter');
+  assert.equal(await p.locator('#tasks .name').first().textContent(),'架空C');
+  assert.equal(await p.locator('#tasks [data-completion-gap]').count(),0);
+  await p.evaluate(()=>window.qaReleasePending()); await ready(p);
+  assert.equal(await p.locator('.completion-ghost').count(),0,'prepending before save ack must cancel the unpainted task snapshot');
+
+  // 2) 保存確定後の表示中ゴーストがある状態で先頭追加（短いリスト・scrollTop=0）
+  await p.evaluate(()=>{
+    document.querySelector('#tasks .entry input').click();
+    document.querySelector('#routines .entry input').click();
+  });
+  await p.waitForFunction(()=>document.querySelectorAll('.completion-ghost').length===2);
+  assert.equal(await p.locator('#tasks').evaluate(el=>el.scrollTop===0 && el.scrollHeight<=el.clientHeight),true);
+  await p.getByLabel('タスク名',{exact:true}).fill('架空D');
+  await p.getByLabel('タスク名',{exact:true}).press('Enter');
+  assert.equal(await p.locator('#tasks .name').first().textContent(),'架空D');
+  assert.equal(await p.locator('#tasks [data-completion-gap]').count(),0,'prepending clears task gap');
+  const ghosts=await p.locator('.completion-ghost').allTextContents();
+  assert.equal(ghosts.some(text=>text.includes('架空C')),false,'prepending removes the obsolete task ghost');
+  assert.equal(await p.locator('#routines [data-completion-gap]').count(),1,'routine completion gap stays intact');
+  assert.ok(await p.locator('.portrait').getAttribute('data-scene'),'portrait animation continues');
+  await ready(p);
+});

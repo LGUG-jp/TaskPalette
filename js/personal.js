@@ -884,11 +884,12 @@ const readCommittedGrowth = (() => {
     e.preventDefault();
     const input = $('#add input');
     if (composing || imeEnter || !input.value.trim()) return;
+    const list = $('#tasks');
+    feedback.clearListAccents(list);
     const added = PaletteTasks.add(doc, input.value.trim());
     input.value = '';
     mark();
     render();
-    const list = $('#tasks');
     if (doc.settings.animations !== false)
       [...list.children].find((entry) => entry.dataset.itemId === added.id)?.classList.add('task-added');
     // Prepending at the top should expose the new row even in a full card.

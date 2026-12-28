@@ -160,6 +160,26 @@ test('保存とタブ通知がともに使えなくても操作タブを隠し�
   assert.ok(await p.locator('main').isVisible());
 });
 
+test('前のIDが共有領域に残っていても、保存できなかった新しい要求で解除済みタブを隠す',async t=>{
+  const {open}=await profile(t);
+  const sender=await open(),receiver=await open(),shared=await open();
+  await hide(sender);await assertMasked(receiver);await assertMasked(shared);
+  await release(sender);await release(receiver);
+  await sender.waitForFunction(()=>localStorage.getItem('TaskPalette-screen-mask:'+PaletteStore.scope()));
+  await sender.evaluate(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(this===localStorage && key.startsWith('TaskPalette-screen-mask:'))
+        throw new DOMException('blocked','QuotaExceededError');
+      return write.call(this,key,value);
+    };
+  });
+  await hide(sender);
+  await assertMasked(sender);
+  assert.match(await sender.locator('#mask-warning').innerText(),/再起動/);
+  await assertMasked(receiver);await assertMasked(shared);
+});
+
 test('ブラウザーを終了するまで共有中のタブが残っていた場合は再起動後も隠す',async t=>{
   const {open,launch}=await profile(t);
   const a=await open(), b=await open();
@@ -233,6 +253,110 @@ for(const hideAgain of [false,true]){
     assert.ok(await visible.locator('main').isVisible());
   });
 }
+
+// Queue only the receiving tab's BroadcastChannel messages. Storage events,
+// the marker, both user actions and the browser profile remain real.
+async function twoRequests(t){
+  const {open,launch}=await profile(t,()=>{
+    window.BroadcastChannel=class extends BroadcastChannel{
+      constructor(name){
+        super(name);
+        if(name.startsWith('TaskPalette-screen-mask:')) this.addEventListener('message',event=>{
+          if(!window.pendingMasks) return;
+          event.stopImmediatePropagation();
+          window.pendingMasks.push(()=>this.onmessage(event));
+        });
+      }
+    };
+  });
+  const peer=await open(), shared=await open();
+  await shared.evaluate(()=>{
+    window.pendingMasks=[];
+    window.maskKey='TaskPalette-screen-mask:'+PaletteStore.scope();
+    window.removals=[];
+    window.addEventListener('storage',e=>{
+      if(e.key===window.maskKey && e.newValue===null) window.removals.push(e.oldValue);
+    });
+  });
+  const request=async count=>{
+    await hide(peer);
+    await shared.waitForFunction(n=>pendingMasks.length===n &&
+      sessionStorage.getItem(maskKey)===localStorage.getItem(maskKey),count);
+    await assertMasked(shared);
+    return shared.evaluate(()=>sessionStorage.getItem(maskKey));
+  };
+  const first=await request(1);
+  await release(peer);
+  await shared.waitForFunction(id=>removals.includes(id) && localStorage.getItem(maskKey)===id,first);
+  const latest=await request(2);
+  assert.ok(first && latest && latest!==first);
+  const deliver=()=>shared.evaluate(()=>pendingMasks.shift()());
+  return {peer,shared,latest,deliver,open,launch};
+}
+
+test('古い通知が遅着しても新しい目隠しIDを維持し、別タブの解除後も再起動で隠す',async t=>{
+  const {peer,shared,latest,deliver,open,launch}=await twoRequests(t);
+  await deliver();
+  const afterOld=await shared.evaluate(()=>sessionStorage.getItem(maskKey));
+  await release(peer);
+  await shared.waitForFunction(id=>removals.includes(id),latest);
+  await deliver();
+  await assertMasked(shared);
+  const persisted=await shared.evaluate(()=>localStorage.getItem(maskKey));
+  assert.ok(await peer.locator('main').isVisible());
+  await launch();
+  const restarted=await open(file,true);
+  assert.deepEqual({afterOld,persisted,visible:await restarted.locator('main').isVisible()},
+    {afterOld:latest,persisted:latest,visible:false});
+  await assertMasked(restarted);
+  assert.equal(await restarted.evaluate(()=>window.exposed),false);
+});
+
+test('両タブで明示解除した後に古い通知と新しい通知が遅着しても再び隠さない',async t=>{
+  const {peer,shared,latest,deliver}=await twoRequests(t);
+  await release(peer);
+  await shared.waitForFunction(id=>removals.includes(id) && localStorage.getItem(maskKey)===id,latest);
+  await release(shared);
+  await deliver();
+  assert.ok(await shared.locator('main').isVisible());
+  await deliver();
+  assert.ok(await shared.locator('main').isVisible());
+  assert.equal(await shared.evaluate(()=>localStorage.getItem(maskKey)),null);
+});
+
+test('初めて届いた通知が古い場合も共有記録を優先し、別のIDの削除通知でも記録を補う',async t=>{
+  const {open}=await profile(t,()=>{
+    window.BroadcastChannel=undefined;
+    window.addEventListener('storage',e=>{
+      if(window.queue && e.key===window.maskKey && e.isTrusted){
+        e.stopImmediatePropagation();
+        queue.push(new StorageEvent('storage',{key:e.key,oldValue:e.oldValue,newValue:e.newValue,storageArea:e.storageArea}));
+      }
+    },true);
+  });
+  const peer=await open(),shared=await open();
+  await shared.evaluate(()=>{
+    window.maskKey='TaskPalette-screen-mask:'+PaletteStore.scope();
+    window.queue=[];
+  });
+  await hide(peer);await release(peer);await hide(peer);
+  await shared.waitForFunction(()=>queue.length===3);
+  assert.ok(await shared.locator('main').isVisible());
+  const latest=await shared.evaluate(()=>localStorage.getItem(maskKey));
+  assert.ok(latest);
+  // Only the first request is delivered. The second already owns the marker.
+  await shared.evaluate(()=>window.dispatchEvent(queue.shift()));
+  await assertMasked(shared);
+  assert.equal(await shared.evaluate(()=>sessionStorage.getItem(maskKey)),latest);
+  await release(peer);
+  await shared.waitForFunction(()=>queue.length===3 && !localStorage.getItem(maskKey));
+  // The next event is deletion of the *first* request.
+  await shared.evaluate(()=>window.dispatchEvent(queue.shift()));
+  assert.equal(await shared.evaluate(()=>localStorage.getItem(maskKey)),latest);
+  await shared.evaluate(()=>queue.splice(0).forEach(e=>window.dispatchEvent(e)));
+  await assertMasked(shared);
+  assert.ok(await peer.locator('main').isVisible());
+});
 
 test('通知用チャンネルが使えなくても同じ配布先だけに伝え、後から届く完了演出を覆う',async t=>{
   const {open}=await profile(t,()=>{ window.BroadcastChannel=undefined; });

@@ -7,7 +7,10 @@
   const mask = $('#screen-mask-template').content.firstElementChild;
   const warning = mask.querySelector('#mask-warning');
   mask.querySelector('img').src = ICONS.mascot.src;
-  let channel, current, released, selection;
+  // Each request may arrive twice, even after later requests were released.
+  // Keep IDs only for this page's lifetime, never in the saved document.
+  const handled = new Set();
+  let channel, current, selection;
 
   function read(area) {
     try { return window[area].getItem(key); }
@@ -30,6 +33,7 @@
   }
 
   function cover(token, publish = false) {
+    handled.add(token);
     current = token;
     if (!mask.open) {
       const field = document.activeElement;
@@ -43,10 +47,10 @@
     // Cover first. Storage and notifications can fail independently.
     let canNotify = !!channel;
     if (publish) {
-      remember('localStorage', token);
-      try { channel?.postMessage(token); }
+      const stored = remember('localStorage', token);
+      try { channel?.postMessage(stored ? token : { unsaved: token }); }
       catch { canNotify = false; }
-    }
+    } else retainForRestart(token);
     // Keep this tab covered across reloads even after a peer clears the shared marker.
     const pinned = remember('sessionStorage', token);
     const messages = [];
@@ -58,9 +62,17 @@
     if (messages.length) messages.push('共有前に別タブでも目隠しを確認してください。');
     warning.textContent = messages.join(' ');
   }
-  function receive(token) {
-    // The same request can arrive by both transports. Neither can reveal a tab.
-    if (typeof token === 'string' && token && token !== current && token !== released) cover(token);
+  function reconcile(notification, unsaved = false) {
+    // Delivery order across storage and BroadcastChannel is not guaranteed.
+    // Prefer the live marker; remember superseded IDs so a delayed duplicate
+    // cannot re-hide this page after an explicit release.
+    const shared = read('localStorage');
+    // A failed write can leave an old, already released marker in storage.
+    // Still hide visible tabs on the sender's channel-only request.
+    const token = unsaved && !current ? notification : shared || notification;
+    if (token && !handled.has(token)) cover(token);
+    else if (!shared) retainForRestart(current);
+    if (notification) handled.add(notification);
   }
   mask.addEventListener('cancel', e => e.preventDefault());
   mask.addEventListener('keydown', e => {
@@ -69,7 +81,6 @@
   mask.querySelector('button').onclick = () => {
     forget('sessionStorage');
     forget('localStorage');
-    released = current;
     current = null;
     root.removeAttribute('data-screen-masked');
     mask.close();
@@ -99,23 +110,21 @@
 
   try {
     channel = new BroadcastChannel(key);
-    channel.onmessage = e => receive(e.data);
+    channel.onmessage = ({data}) => {
+      if (typeof data === 'string' && data) reconcile(data);
+      else if (typeof data?.unsaved === 'string' && data.unsaved) reconcile(data.unsaved, true);
+    };
   } catch { /* The storage event can still carry the request. */ }
   window.addEventListener('storage', e => {
-    if (e.key !== key) return;
-    if (e.newValue) receive(e.newValue);
-    else if (e.oldValue === current) retainForRestart(current);
+    if (e.key === key) reconcile(e.newValue);
   });
-  const reconcile = () => receive(read('localStorage'));
-  window.addEventListener('pageshow', reconcile);
-  window.addEventListener('focus', reconcile);
+  window.addEventListener('pageshow', () => reconcile());
+  window.addEventListener('focus', () => reconcile());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reconcile(); });
 
   // A peer may have released its screen during reload, before our storage
   // listener existed. Repair the missing marker before the first paint.
   const pinned = read('sessionStorage');
-  retainForRestart(pinned);
-  const initial = read('localStorage') || pinned;
   document.body.hidden = false;
-  receive(initial);
+  reconcile(pinned);
 })();

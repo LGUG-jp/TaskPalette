@@ -250,7 +250,7 @@ function routineControls({ getDoc, commit, button, confirmEditorAction, cancelDr
     err.setAttribute('role', 'alert');
     const save = element('button', old ? '保存' : 'このルーチンを追加', old ? 'plan-submit task-save' : 'plan-submit');
     save.type = 'submit';
-    const actions = element('div', '', old ? 'task-actions routine-actions' : 'routine-actions is-add');
+    form.append(basicSec, schedSec, preview, err);
     let refreshAction = () => {};
     if (old) {
       let op;
@@ -288,7 +288,7 @@ function routineControls({ getDoc, commit, button, confirmEditorAction, cancelDr
         act.textContent = op === 'skip' ? '今回はしない' : '今すぐ復活';
       };
       refreshAction();
-      const del = button('削除…', () => {
+      const del = button('削除', () => {
         const current = live(id);
         if (!current) { dialog.close(); return; }
         confirmEditorAction({
@@ -300,12 +300,12 @@ function routineControls({ getDoc, commit, button, confirmEditorAction, cancelDr
           }
         });
       });
-      del.className = 'task-danger';
-      actions.append(act, del, save);
+      editorActions(form, save, del, act);
     } else {
+      const actions = element('div', '', 'routine-actions is-add');
       actions.append(save);
+      form.append(actions);
     }
-    form.append(basicSec, schedSec, preview, err, actions);
     const opts = () => ({
       frequency: freq.value,
       time: freq.value === 'daily' ? time.value : '00:00',

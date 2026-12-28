@@ -136,7 +136,7 @@ async function exercise(){
   assert.equal(await page.locator('#tasks .name').nth(1).innerText(),activeName);
   assert.equal(await task(activeName).locator('.name b').count(),0);
   await task(synthetic+' 保留').locator('.name').click();await button('今日はしない').click();
-  await task(synthetic+' 削除').locator('.name').click();await button('削除…').click();await button('削除する').click();
+  await task(synthetic+' 削除').locator('.name').click();await button('削除').click();await button('削除する').click();
   await task(synthetic+' 完了A').locator('input').click();
   await task(synthetic+' 完了B').locator('input').click();
   await ready();await page.locator('#history').click();

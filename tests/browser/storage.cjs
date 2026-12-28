@@ -371,8 +371,12 @@ async function storageReview(url, errors) {
     // #116: no user write in flight. The losing tab must adopt the winner's
     // visit and return event, then accept a fresh user change of its own.
     await a.locator('#tasks .name').click();
+    await b.locator('#hidden-list').click();
+    await b.locator('#add input').focus();
     await a.getByRole('button',{name:'今日はしない'}).click();await stable(a);
     await b.waitForFunction(()=>document.querySelector('#hidden-list').textContent.includes('1件'));
+    assert.equal(await b.locator('#hidden-tasks .hidden-task span').textContent(),'新タイトル');
+    assert.ok(await b.locator('#add input').evaluate(e=>e===document.activeElement));
     await b.evaluate(()=>{
       const write=PaletteStore.write;
       window.dayWrites=0;
@@ -391,6 +395,8 @@ async function storageReview(url, errors) {
     await b.evaluate(()=>window.releaseMidnight());
     await stable(b);
     assert.equal(await b.evaluate(()=>window.dayWrites),1);
+    assert.equal(await b.locator('#hidden-list').getAttribute('aria-expanded'),'true');
+    assert.equal(await b.locator('#hidden-tasks').innerText(),'非表示のタスクはありません。');
     assert.equal(await b.locator('#tasks .name').textContent(),'新タイトル');
     assert.equal(await b.evaluate(()=>readCommittedGrowth().dailyXP['2026-12-23']),5);
     await add(b,'翌日の追記');

@@ -328,19 +328,19 @@ async function main() {
     assert.equal(await p.locator('output').innerText(), '0');
     await p.locator('#routines .name').filter({ hasText: '朝のチェック' }).click();
     assert.deepEqual(
-      await p.locator('.routine-editor .routine-actions button').allTextContents(),
-      ['今回はしない', '削除…', '保存'],
-      'routine edit dialog puts action and primary save buttons in one footer row',
+      await p.locator('dialog .editor-actions button').allTextContents(),
+      ['今回はしない', '削除', '保存'],
+      'routine edit dialog puts action and primary save buttons in the header',
     );
     assert.ok(
-      await p.locator('.routine-editor .routine-actions button').evaluateAll(
+      await p.locator('dialog .editor-actions button').evaluateAll(
         ([skip, del, save]) =>
           del.classList.contains('task-danger') &&
           save.classList.contains('plan-submit') &&
           save.getBoundingClientRect().left > del.getBoundingClientRect().right &&
           del.getBoundingClientRect().left > skip.getBoundingClientRect().right,
       ),
-      'edit footer keeps skip, danger delete, and right-aligned primary save in order',
+      'edit header keeps skip, danger delete, and right-aligned primary save in order',
     );
     // Follow the real keyboard order in the redesigned, scrollable editor.
     // The sticky title must not cover a focused checkbox/select on the way back.
@@ -352,11 +352,8 @@ async function main() {
       await get('休日の場合').selectOption({ index: 1 });
       for (const width of [320, 420]) {
         await p.setViewportSize({ width, height: 450 });
-        const tops = await p.locator('.routine-actions button').evaluateAll(
-          buttons => buttons.map(b => b.getBoundingClientRect().top),
-        );
-        assert(Math.max(...tops) - Math.min(...tops) <= 1, 'edit actions stay on one line at ' + width + 'px');
-        await p.getByRole('button', { name: '保存', exact: true }).focus();
+        // Start at the last editor input now that Save precedes the form.
+        await p.locator('.routine-editor :is(input,select,button):visible:enabled').last().focus();
         let reachedName = false;
         for (let i = 0; i < 24; i++) {
           await p.keyboard.press('Shift+Tab');
@@ -383,7 +380,7 @@ async function main() {
     assert.ok(await p.locator('#contents .task-actions button').evaluateAll(([a, b]) => b.getBoundingClientRect().left - a.getBoundingClientRect().right > 0));
     await close();
     await p.locator('#routines .name').filter({ hasText: '朝のチェック（変更）' }).click();
-    await click('削除…');
+    await click('削除');
     assert.ok(await p.locator('#contents .task-actions button').evaluateAll(([a, b]) => b.getBoundingClientRect().left - a.getBoundingClientRect().right > 0));
     await click('キャンセル');
     assert.equal(await get('ルーチン名').inputValue(), '朝のチェック（変更）');

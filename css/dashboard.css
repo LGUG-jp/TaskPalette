@@ -56,6 +56,20 @@ dialog:has(.plan-form, .settings-panel) > .line { flex:none }
 dialog:has(.plan-form, .settings-panel) > #contents { overflow:auto; margin-inline:-6px; padding:6px }
 dialog .line .dialog-action { margin-left:auto }
 dialog .line .dialog-action + form { margin-left:0 }
+dialog:has(.editor-actions) { width:min(580px,90vw) }
+dialog > .line:has(.editor-actions) { flex-wrap:wrap; gap:8px; justify-content:flex-end }
+.editor-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; justify-content:flex-end }
+.editor-actions .task-danger { display:inline-flex; align-items:center; gap:4px }
+.editor-actions .task-danger svg { pointer-events:none }
+@media (max-width:640px) {
+  dialog:has(.editor-actions) { padding-inline:12px }
+  dialog > .line:has(.editor-actions) { padding-block:8px }
+  .line:has(.editor-actions) h2 { flex-basis:100% }
+}
+@media (max-width:390px) {
+  dialog > .line:has(.editor-actions), .editor-actions { gap:5px }
+  .line:has(.editor-actions) button { font-size:.8125rem; padding:6px 4px }
+}
 .plan-submit { background:var(--olive); color:#fff; font-weight:bold }
 .plan-submit:hover:enabled { background:#526428 }
 dialog::backdrop { background:#26361c66 }
@@ -180,14 +194,16 @@ dialog::backdrop { background:#26361c66 }
 #contents .task-error { margin:0; color:var(--urgent); font-size:var(--small); font-weight:bold }
 #contents .task-error:empty { display:none }
 #contents .task-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
-#contents .task-editor .task-actions, #contents .routine-editor .task-actions { column-gap:clamp(4px,1.6vw,8px) }
-#contents .task-actions .task-save { margin-left:auto }
-#contents .task-danger { background:#fdecec; border-color:#c96d68; color:#8f241e }
-#contents .task-danger:hover:enabled { background:#f9d8d6 }
-#contents .hidden-task { display:flex; align-items:center; gap:8px; justify-content:space-between }
-#contents .hidden-task-guide {
+dialog .task-danger { background:#fdecec; border-color:#c96d68; color:#8f241e }
+dialog .task-danger:hover:enabled { background:#f9d8d6 }
+#hidden-tasks { overflow-wrap:anywhere }
+.hidden-task {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;
+  margin:0; padding:7px 6px; border-bottom:1px solid var(--line);
+}
+.hidden-task-guide {
   margin:0; padding:10px 14px; border-radius:var(--control); background:var(--wash);
-  font-size:var(--small); line-height:1.55; word-break:keep-all;
+  font-size:var(--small); line-height:1.55;
 }
 .done-dot { color:#418143 }
 
@@ -200,7 +216,7 @@ dialog::backdrop { background:#26361c66 }
 #routines .entry[data-cycle=quarterly], #routines .entry[data-cycle=semiannual], .routine-wait-row[data-cycle=quarterly], .routine-wait-row[data-cycle=semiannual] { background:#FFD6A0 }
 #routines .entry[data-cycle=annual], .routine-wait-row[data-cycle=annual] { background:#FFC5D3 }
 #routines .task-grip { cursor:grab; padding:4px; background:transparent; border:0 }
-#routine-waiting { overflow:auto; max-height:38%; min-height:0 }
+#routine-waiting, #hidden-tasks { overflow:auto; max-height:38%; min-height:0 }
 .routine-wait-row { padding:6px 8px; border-radius:7px; margin:3px 0; border-bottom:1px solid #d6d2b9; display:grid; grid-template-columns: minmax(0,1fr) auto; gap:3px }
 .routine-wait-row .name { text-align:left; overflow:hidden; text-overflow:ellipsis; }
 .routine-wait-row .detail { grid-column:1/-1; font-size:.85rem; overflow-wrap:anywhere }

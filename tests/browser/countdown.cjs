@@ -111,7 +111,7 @@ async function main(){
     await p.getByLabel('日付',{exact:true}).fill('2028-02-29');
     assert.deepEqual(
       await p.locator('dialog .line button').allTextContents(),
-      ['保存','閉じる'],
+      ['削除','保存','閉じる'],
     );
     await btn(p,'保存').click();
     assert.deepEqual(
@@ -151,7 +151,10 @@ async function main(){
     await memo.fill('架空の予定メモ\n下書き');
     // Escape used to dismiss the native confirmation, rather than discard
     // editor input. Preserve that keyboard behavior in the in-page view.
-    await btn(p,'削除').click();await p.keyboard.press('Escape');
+    await btn(p,'削除').click();
+    assert.deepEqual(await p.locator('dialog .line button').allTextContents(),['閉じる']);
+    await p.keyboard.press('Escape');
+    assert.ok(await btn(p,'削除').evaluate(el=>el===document.activeElement));
     assert.equal(await memo.inputValue(),'架空の予定メモ\n下書き');
     await btn(p,'削除').click();await btn(p,'キャンセル').click();
     assert.equal(await p.getByLabel('予定名',{exact:true}).inputValue(),fixture[5]);

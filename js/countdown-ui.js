@@ -161,9 +161,13 @@ function countdownControls({getDoc,commit,button}) {
       };
     };
     const err=element('p','','task-error'); err.setAttribute('role','alert');
-    const save=element('button',id?'保存':'予定を追加','dialog-action plan-submit');
-    save.type='submit'; save.setAttribute('form','plan-form');
-    dialog.querySelector('.line form[method="dialog"]').before(save);
+    const save=element('button',id?'保存':'予定を追加','plan-submit');
+    save.type='submit';
+    if(!id) {
+      save.classList.add('dialog-action');
+      save.setAttribute('form',form.id);
+      mountEditorActions(save);
+    }
     const current=()=> !hidden() && form.isConnected && (!id || C.live(getDoc(),id));
     function finish(changed,focusId=id) {
       if(!fromList) dialog.close();
@@ -198,9 +202,11 @@ function countdownControls({getDoc,commit,button}) {
       try { saved=C.save(getDoc(),id,spec); }
       catch(error) {
         err.textContent=error.message;
-        if(!spec.name) name.focus();
-        else if(!PaletteData.validItemNote(spec.note)) { note.setAttribute('aria-invalid','true'); note.focus(); }
-        else date.focus();
+        const invalid=!spec.name ? name : !PaletteData.validItemNote(spec.note) ? note : date;
+        if(invalid===note) note.setAttribute('aria-invalid','true');
+        invalid.parentElement.after(err);
+        invalid.focus();
+        err.scrollIntoView({block:'nearest'});
         return;
       }
       if(iconChanged && saved.iconId) PaletteBadges.fact(getDoc(),'icons',new Date(),saved.iconId);
@@ -208,7 +214,6 @@ function countdownControls({getDoc,commit,button}) {
     };
     name.parentElement.after(err);
     if(id) {
-      const actions=element('div','','task-actions');
       const remove=button('削除',()=>{
         if(!current()) return;
         const originalTitle=$('#title').textContent;
@@ -222,7 +227,7 @@ function countdownControls({getDoc,commit,button}) {
           if(!C.live(getDoc(),id)){clearDialog();dialog.close();return;}
           show(originalTitle,[]);
           body().replaceChildren(panel);
-          dialog.querySelector('.line form[method="dialog"]').before(save);
+          mountEditorActions(actions);
           body().scrollTop=scrollTop;
           remove.focus({preventScroll:true});
         });
@@ -235,8 +240,7 @@ function countdownControls({getDoc,commit,button}) {
         confirmation.append(element('p',C.live(getDoc(),id).name),choices);
         cancel.focus();
       });
-      actions.append(remove);
-      form.append(actions);
+      const actions=editorActions(form,save,remove);
     }
     name.focus();
   }

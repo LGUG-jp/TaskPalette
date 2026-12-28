@@ -95,7 +95,12 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
     const setError=(input,text)=>{
       name.removeAttribute('aria-invalid'); due.removeAttribute('aria-invalid'); note.removeAttribute('aria-invalid');
       err.textContent=text;
-      if(input){input.setAttribute('aria-invalid','true');input.focus();}
+      if(input){
+        input.parentElement.after(err);
+        input.setAttribute('aria-invalid','true');
+        input.focus();
+        revealInDialog(err);
+      }
     };
     name.oninput=due.oninput=note.oninput=()=>{if(err.textContent)setError(null,'');};
     let composing=false, imeEnter=false, imeTimer;
@@ -141,8 +146,7 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
       live.updated=new Date().toISOString();
       finish(id);
     };
-    const actions=element('div','','task-actions');
-    const del=button('削除…',()=>{
+    const del=button('削除',()=>{
       const live=activeTask(id);
       if(!live){dialog.close();return;}
       confirmEditorAction({
@@ -153,8 +157,7 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
         }
       });
     });
-    del.className='task-danger';
-    actions.append(button('今日はしない',()=>{
+    const skip=button('今日はしない',()=>{
       const live=activeTask(id);
       if(!live){dialog.close();return;}
       const defer=()=>{ if(deferTask(id)) finish(id); else dialog.close(); };
@@ -165,8 +168,9 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
         question:'未保存の変更を破棄して「今日はしない」にしますか？',
         savedName:live.t.name,isLive:()=>activeTask(id),apply:defer,discard:true
       });
-    }), del, save);
-    form.append(err,actions);
+    });
+    editorActions(form,save,del,skip);
+    form.append(err);
     box.append(form);name.focus();
   }
   const dropHint=element('span','ドロップで「今日はしない」','task-defer-drop-hint');
@@ -214,17 +218,17 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
     const label=row.querySelector('.name');label.title=t.name+'（編集）';label.onclick=()=>edit(t);
     row.prepend(grip);label.after(progress,weight);
   }
-  function refreshHidden(items, states) {
-    // Only touch the hidden-list view. An unrelated render must not rebuild
-    // an in-progress editor (or disturb an unchanged list).
-    const panel=$('#contents').querySelector('[data-task-hidden-list]');
-    if(!dialog.open || !panel) return;
+  function refreshHidden(items, states, expanded=!$('#hidden-tasks').hidden) {
     const hidden=items.filter(t=>t.kind==='task'&&!t.deletedAt&&states.get(t.id)==='hidden');
+    const panel=setHiddenList(hidden.length, expanded);
+    if(!expanded) return;
+    // Keep the current controls and scroll position on unrelated updates.
     const rows=panel.querySelectorAll('.hidden-task');
     if(panel.hasChildNodes() && rows.length===hidden.length && hidden.every((t,i)=>
       rows[i].dataset.itemId===t.id && rows[i].firstChild.textContent===t.name)) return;
-    const focusedId=panel.contains(document.activeElement)
-      ? document.activeElement.closest('.hidden-task')?.dataset.itemId : null;
+    const focusedRow=panel.contains(document.activeElement) && document.activeElement.closest('.hidden-task');
+    const focusIndex=focusedRow ? [...rows].indexOf(focusedRow) : -1;
+    const scrollTop=panel.scrollTop;
     panel.replaceChildren();
     if(hidden.length) panel.append(element('p',
       '今日だけ非表示にしています。明日、一覧に戻ります。締め切りは変わりません。','hidden-task-guide'));
@@ -235,15 +239,17 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
       }));panel.append(row);
     }
     if(!hidden.length)panel.textContent='非表示のタスクはありません。';
-    if(focusedId){
-      const same=[...panel.children].find(row=>row.dataset.itemId===focusedId);
-      (same?.querySelector('button')||panel.querySelector('button')||dialog.querySelector('button'))?.focus();
+    panel.scrollTop=scrollTop;
+    if(focusIndex>=0){
+      const next=[...panel.querySelectorAll('.hidden-task')];
+      const target=next.find(row=>row.dataset.itemId===focusedRow.dataset.itemId)
+        || next[Math.min(focusIndex,next.length-1)];
+      (target?.querySelector('button') || $('#hidden-list')).focus();
     }
   }
   function hidden(){
-    const box=contents('今日はしない'), doc=getDoc(), {states}=PaletteData.replay(doc);
-    const panel=element('div');panel.dataset.taskHiddenList='';box.append(panel);
-    refreshHidden([...doc.items].sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id)),states);
+    const doc=getDoc(), {states}=PaletteData.replay(doc);
+    refreshHidden([...doc.items].sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id)),states,$('#hidden-tasks').hidden);
   }
   return {decorate,hidden,refreshHidden,cancelDrag:bindGrip.cancel,invalidateDrag:bindGrip.invalidate};
 }

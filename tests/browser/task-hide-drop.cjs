@@ -284,3 +284,30 @@ test('#132 failed generation read after an invalidated drag redraws the protecte
   const winner=await stored(peer);assert.equal(winner.events.filter(e=>e.op==='return').length,1);
   assert.deepEqual(errors,[]);
 });
+
+test('#132 drop focuses the visible hidden-list button without scrolling when the add input is off-screen',async t=>{
+  const {p,add,errors}=await fixture(t,{viewport:{width:600,height:360},reducedMotion:'reduce'});
+  for(let i=0;i<6;i++) await add('架空の縦積み '+i);
+  await target(p).scrollIntoViewIfNeeded();
+  const scrollBefore=await p.evaluate(()=>window.scrollY);
+  const inputOffscreen=await p.locator('#add input').evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.top<0 || r.bottom>window.innerHeight;
+  });
+  assert.equal(inputOffscreen,true,'add input is scrolled out of the short viewport');
+  const row=p.locator('#tasks .entry').last();
+  const transfer=await p.evaluateHandle(()=>new DataTransfer());
+  await row.locator('.task-grip').dispatchEvent('dragstart',{dataTransfer:transfer});
+  await waitReady(p);
+  await target(p).dispatchEvent('dragover',{dataTransfer:transfer});
+  await waitOver(p);
+  await target(p).dispatchEvent('drop',{dataTransfer:transfer});
+  await p.evaluate(()=>document.dispatchEvent(new DragEvent('dragend')));
+  await transfer.dispose();
+  await clean(p);await ready(p);
+  assert.equal(await count(p),5);
+  assert.match(await target(p).textContent(),/1件/);
+  assert.equal(await p.evaluate(()=>document.activeElement===document.querySelector('#hidden-list')),true,'visible drop destination receives focus');
+  assert.equal(await p.evaluate(()=>window.scrollY),scrollBefore,'page scroll position stays put');
+  assert.deepEqual(errors,[]);
+});

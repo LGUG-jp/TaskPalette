@@ -1,6 +1,11 @@
 // Personal task controls. Persist changes exclusively through the #5 controller.
 function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag}) {
   const list = $('#tasks'), hiddenList = $('#hidden-list');
+  const inViewport = el => {
+    if (typeof el?.getBoundingClientRect !== 'function' || !window.innerHeight || !window.innerWidth) return true;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+  };
   const focusRow = (id, selector='.name', preventScroll=false) => {
     const row = [...list.children].find(r => r.dataset.itemId === id);
     (row?.querySelector(selector) || $('#add input')).focus({preventScroll});
@@ -170,7 +175,12 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
     if(PaletteTasks.move(getDoc(),id,pos)){PaletteBadges.fact(getDoc(),'move');commit();focusRow(id,'.task-grip');}
   },{
     target:hiddenList, hint:dropHint, onCancel:cancelDrag,
-    onAlternateDrop(id){ if(deferTask(id)){commit();focusRow(id,'.name',true);} }
+    onAlternateDrop(id){
+      if(!deferTask(id)) return;
+      commit();
+      const input = $('#add input');
+      (inViewport(input) ? input : hiddenList).focus({preventScroll:true});
+    }
   });
   function shift(t,step) {
     const rows=PaletteTasks.active(getDoc()), i=rows.findIndex(x=>x.id===t.id);

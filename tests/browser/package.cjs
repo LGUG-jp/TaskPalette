@@ -156,7 +156,8 @@ async function scenario(p,kind){
   await p.locator('.note textarea').fill('架空の付箋 '+kind+'\n2行目');
   await p.locator('#storage').click();await close(p);await ready(p);
   for(let i=1;i<=12;i++) await add(p,'架空のタスク '+i);
-  const first=p.locator('#tasks .entry').filter({hasText:'架空のタスク 1'}).first();
+  const first=p.locator('#tasks .entry').filter({has:p.getByRole('button',{name:'架空のタスク 1',exact:true})});
+  const firstId=await first.getAttribute('data-item-id');
   await first.locator('.name').click();
   await p.getByLabel('メモ（任意）',{exact:true}).fill('架空のタスク用メモ🐣');
   await button(p,'全体を隠す').click();
@@ -167,9 +168,9 @@ async function scenario(p,kind){
   await button(p,'保存').click();await ready(p);
   await first.locator('.task-weight').click();
   await p.getByRole('button',{name:/^ライト/}).click();await ready(p);
-  const before=(await decode(p,'#tasks .weight-icon img'))[0].src;
+  const before=(await decode(p,'#tasks [data-item-id="'+firstId+'"] .weight-icon img'))[0].src;
   await p.locator('#guide').click();await p.getByLabel('重さのテーマ').selectOption({index:1});await close(p);await ready(p);
-  assert.notEqual((await decode(p,'#tasks .weight-icon img'))[0].src,before);
+  assert.notEqual((await decode(p,'#tasks [data-item-id="'+firstId+'"] .weight-icon img'))[0].src,before);
   await complete(p,'架空のタスク 1');await count(p,1);await scene(p,'normal');
   await complete(p,'架空のタスク 2');await complete(p,routine);await count(p,3);await scene(p,'milestone3');
   await complete(p,'架空のタスク 3');await complete(p,'架空のタスク 4');await count(p,5);await scene(p,'milestone5');
@@ -204,7 +205,9 @@ async function scenario(p,kind){
   const data=await backup(p);
   assert.equal(data.items.find(i=>i.name===routine).note,'架空のルーチン手順\n2行目');
   assert.equal(data.items.find(i=>i.name==='架空の予定 '+kind).note,'架空の予定用メモ');
-  assert.equal(data.items.find(i=>i.name==='架空のタスク 1').note,'架空のタスク用メモ🐣');
+  const firstRecord=data.items.find(i=>i.id===firstId);
+  assert.equal(firstRecord.name,'架空のタスク 1');
+  assert.equal(firstRecord.note,'架空のタスク用メモ🐣');
   assert.ok(data.events.every(e=>!Object.hasOwn(e,'note')));
   console.log('PASS',kind,': 5 features, stored 12 completions, 80 event + 8 weight icons, holiday adjustment, favicon/logo, 6 motion assets and held pose/reload');
   return data;

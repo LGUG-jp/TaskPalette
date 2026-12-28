@@ -89,7 +89,7 @@ function counts(doneCount=historyItems.length) {
   $('#routine-count').textContent = $('#routines').childElementCount + '件';
   $('output').textContent = doneCount;
 }
-function appendRow(list, name, badge, traits) {
+function appendRow(list, name, badge, traits, prepend = false) {
   const row = element('div','','entry');
   const check = document.createElement('input');
   check.type = 'checkbox';
@@ -115,7 +115,8 @@ function appendRow(list, name, badge, traits) {
     label.onclick = () => show('全文',[name,badge?.[1] || '',statuses[traits.status],weights[traits.weight]]);
   }
   if (badge) row.append(element('span',badge[1],'badge '+badge[0]));
-  list.append(row);
+  if (prepend) list.prepend(row);
+  else list.append(row);
 }
 function drawPlans() {
   const box = $('#plans');
@@ -278,9 +279,9 @@ $('#add').onsubmit = event => {
   event.preventDefault();
   const input = $('#add input');
   if (!input.value.trim()) return;
-  appendRow($('#tasks'),input.value.trim());
+  appendRow($('#tasks'),input.value.trim(),null,null,true);
   input.value = '';
-  $('#tasks').scrollTop = $('#tasks').scrollHeight;
+  $('#tasks').scrollTop = 0;
   input.focus();
   counts();
 };

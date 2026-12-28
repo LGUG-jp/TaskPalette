@@ -884,16 +884,17 @@ const readCommittedGrowth = (() => {
     e.preventDefault();
     const input = $('#add input');
     if (composing || imeEnter || !input.value.trim()) return;
-    const added = D.create(doc, 'task', input.value.trim());
+    const list = $('#tasks');
+    feedback.clearListAccents(list);
+    const added = PaletteTasks.add(doc, input.value.trim());
     input.value = '';
     mark();
     render();
-    const list = $('#tasks');
     if (doc.settings.animations !== false)
       [...list.children].find((entry) => entry.dataset.itemId === added.id)?.classList.add('task-added');
-    // Appending at the end should expose the new row even in a full card.
+    // Prepending at the top should expose the new row even in a full card.
     // Scroll the task list only and keep focus ready for the next entry.
-    list.scrollTop = list.scrollHeight;
+    list.scrollTop = 0;
     input.focus({preventScroll:true});
   });
   route($('#new-routine'),'onclick',()=>routines.edit());

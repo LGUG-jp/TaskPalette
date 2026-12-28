@@ -104,9 +104,9 @@ async function main() {
     await p.locator('#routines .name').filter({hasText:'架空のスキップ'}).click();
     await button('今回はしない').click();
     await ready(); await count(0);
-    await addTask(sameName);
-    await addTask(sameName);
     await addTask('未完了の架空タスク');
+    await addTask(sameName);
+    await addTask(sameName);
     const taskRows = p.locator('#tasks .entry');
     const ids = await taskRows.evaluateAll(es=>es.map(e=>e.dataset.itemId));
     await taskRows.first().locator('.task-progress').click();

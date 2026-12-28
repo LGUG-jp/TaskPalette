@@ -144,7 +144,7 @@ async function main() {
     await ctx.route(/^https?:\/\//,route=>/^http:\/\/127\.0\.0\.1:\d+\/qa\/TaskPalette\//.test(route.request().url())?route.continue():route.abort());
     p=await openPage();dims=await geometry();
     await observeScenes();await staticPose('normal');await count(0);
-    for(let i=1;i<=18;i++) await add('架空タスク '+i);
+    for(let i=18;i>=1;i--) await add('架空タスク '+i);
     // Move a row with keys; drag it back and cancel a further drag.
     // The list remains interactive and geometry stable.
     const first=await row('架空タスク 1').getAttribute('data-item-id');
@@ -328,18 +328,23 @@ async function main() {
     // another (still active) row. Preserve that row and its exact control,
     // so immediate keyboard reorder can continue without re-targeting.
     await at('2026-12-28T12:00:00+09:00');await ready();await count(0);
-    for(const name of ['架空の別タブ完了','架空の順序先','架空のフォーカス維持']) await add(name);
+    for(const name of ['架空のフォーカス維持','架空の順序先','架空の別タブ完了']) await add(name);
     const peerSource=p;
     p=await openPage(url,'2026-12-28T12:00:00+09:00');
     const gripFocus=row('架空のフォーカス維持').locator('.task-grip');
+    const focusId=await row('架空のフォーカス維持').getAttribute('data-item-id');
+    const destId=await row('架空の順序先').getAttribute('data-item-id');
     await gripFocus.focus();
     assert.equal(await gripFocus.evaluate(e=>document.activeElement===e),true);
     await peerSource.getByRole('checkbox',{name:'架空の別タブ完了を完了',exact:true}).evaluate(e=>e.click());
     await count(1);
     assert.equal(await gripFocus.evaluate(e=>document.activeElement===e),true,'peer refresh must retain the still-active row keyboard focus');
+    const idsBefore=await p.locator('#tasks .entry').evaluateAll(es=>es.map(e=>e.dataset.itemId));
+    assert(idsBefore.indexOf(destId)<idsBefore.indexOf(focusId),'focused row starts below destination before ArrowUp');
     await p.keyboard.press('ArrowUp');await ready();
-    const orderAfter=await p.locator('#tasks .name').allTextContents();
-    assert(orderAfter.indexOf('架空のフォーカス維持')<orderAfter.indexOf('架空の順序先'));
+    const idsAfter=await p.locator('#tasks .entry').evaluateAll(es=>es.map(e=>e.dataset.itemId));
+    assert(idsAfter.indexOf(focusId)<idsAfter.indexOf(destId),'ArrowUp must swap the focused row above destination');
+    assert.equal(await gripFocus.evaluate(e=>document.activeElement===e),true,'ArrowUp keeps keyboard focus on the moved row');
     // If the focused row itself is remotely completed, choose a safe next
     // target (the new-task input) before the user presses Space or Enter.
     await peerSource.reload();

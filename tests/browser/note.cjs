@@ -332,7 +332,9 @@ async function main() {
       assert.equal(await quick.inputValue(), '', 'changing sample resets its draft');
       await quick.fill('架空の見本用タスク');
       await quick.press('Enter');
-      assert.equal(await p.locator('#tasks .name').last().textContent(), '架空の見本用タスク');
+      assert.equal(await p.locator('#tasks .name').first().textContent(), '架空の見本用タスク');
+      assert.equal(await p.locator('#tasks .name').count(), 101);
+      assert.equal(await p.evaluate(() => document.activeElement === document.querySelector('#add input')), true);
       await quick.fill('個人用に持ち込まない見本の下書き');
       await p.locator('#mode-exit').focus();
       await p.keyboard.press('Enter');

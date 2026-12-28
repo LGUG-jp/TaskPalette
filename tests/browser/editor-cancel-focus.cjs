@@ -485,7 +485,7 @@ test('#120 keyboard position follows the selected plan until the list becomes pr
 test('#120 keyboard focus stays on the same undo until the day changes', () => withPage(async ({ p, modal, addTask, addRoutine, stable }) => {
   await addRoutine('朝イチ','08:30');
   for (const title of ['資料','会議']) {
-    await addTask(title);await p.locator('#tasks .entry input').last().click();await stable();
+    await addTask(title);await p.locator('#tasks .entry input').first().click();await stable();
   }
   await p.locator('#history').click();
   const undo=modal.locator('.history-row button').last();

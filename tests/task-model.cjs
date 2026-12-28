@@ -134,3 +134,21 @@ test('#118 invalid return batch leaves history and timestamps untouched',()=>{
   assert.throws(()=>D.returnTasks(d,[a,b],time('2026-12-22')),/履歴/);
   assert.deepEqual(d,original);
 });
+
+test('add prepends new tasks to the top while preserving relative order and tombstones',()=>{
+  const d=D.empty(), t1=time('2026-12-22'), t2=time('2026-12-23');
+  const first=T.add(d,'最初のタスク',t1);
+  const second=T.add(d,'2番目のタスク',t1);
+  const hidden=T.add(d,'非表示タスク',t1);
+  const removed=T.add(d,'削除タスク',t1);
+  D.action(d,hidden.id,'hide',t1);
+  T.remove(d,removed,t1);
+  const removedUpdated=removed.updated;
+  const newest=T.add(d,'最新タスク',t2);
+  assert.deepEqual(T.active(d).map(t=>t.id),[newest.id,second.id,first.id]);
+  const live=d.items.filter(t=>t.kind==='task' && !t.deletedAt).sort((a,b)=>a.order-b.order);
+  assert.deepEqual(live.map(t=>t.id),[newest.id,hidden.id,second.id,first.id]);
+  assert.deepEqual(live.map(t=>t.order),[0,1,2,3]);
+  assert.equal(removed.updated,removedUpdated);
+  assert.deepEqual(T.active(D.parse(JSON.stringify(d))).map(t=>t.id),[newest.id,second.id,first.id]);
+});

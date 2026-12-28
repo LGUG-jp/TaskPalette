@@ -750,3 +750,47 @@ test('#139 midnight auto-return during hidden-task confirmation prevents duplica
     assert.equal(doc.events.filter(e => e.op === 'return').length, 1);
   }));
 
+for (const inputMode of ['space', 'pointer']) {
+  test('#139 pressing 今日に戻す across midnight (' + inputMode + ') never reverses into 今日はしない', () =>
+    withPage(async ({ p, modal, click, saved, stable, addTask }) => {
+      await p.clock.setFixedTime(new Date('2026-12-28T23:59:59+09:00'));
+      await addTask('境界架空タスク');
+      await p.locator('#tasks .name').click();
+      await click('今日はしない'); await stable();
+      await p.locator('#hidden-list').click();
+      await p.locator('#hidden-tasks .hidden-task .name').click();
+      const secondary = modal.locator('.line button').first();
+      assert.equal(await secondary.textContent(), '今日に戻す');
+      if (inputMode === 'space') {
+        await secondary.focus();
+        await p.keyboard.down('Space');
+      } else {
+        const box = await secondary.boundingBox();
+        await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await p.mouse.down();
+      }
+      await p.clock.setFixedTime(new Date('2026-12-29T00:00:00+09:00'));
+      await p.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await stable();
+      assert.equal(await secondary.textContent(), '今日はしない');
+      if (inputMode === 'space') await p.keyboard.up('Space');
+      else await p.mouse.up();
+      await stable();
+      // Activation started as 今日に戻す must be cancelled rather than running 今日はしない.
+      assert.equal(await modal.count(), 1);
+      assert.equal(await p.locator('#tasks .entry').count(), 1);
+      assert.equal(await p.locator('#hidden-tasks .hidden-task').count(), 0);
+      const doc = JSON.parse((await saved()).json);
+      assert.deepEqual(
+        doc.events.filter(e => ['register', 'hide', 'return'].includes(e.op)).map(e => [e.op, e.day]),
+        [['register', '2026-12-28'], ['hide', '2026-12-28'], ['return', '2026-12-29']],
+      );
+      // A fresh explicit click on the updated button still works normally.
+      await secondary.click(); await stable();
+      assert.equal(await modal.count(), 0);
+      assert.equal(await p.locator('#tasks .entry').count(), 0);
+      assert.equal(await p.locator('#hidden-tasks .hidden-task').count(), 1);
+    }));
+}
+
+

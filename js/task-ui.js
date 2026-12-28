@@ -183,10 +183,21 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
       commit();
       focusAfter();
     };
-    let secondaryOp;
+    let secondaryOp, armedOp=null, armResetTimer;
+    const clearArmed=()=>{ clearTimeout(armResetTimer); armedOp=null; };
+    const scheduleClearArmed=()=>{ clearTimeout(armResetTimer); armResetTimer=setTimeout(()=>{ armedOp=null; },0); };
+    const armSecondary=()=>{ clearTimeout(armResetTimer); armedOp=secondaryOp; };
     const secondary=button('',()=>{
-      const live=editableTask(id), requested=secondaryOp;
+      const requested=armedOp ?? secondaryOp;
+      clearArmed();
+      const live=editableTask(id);
       if(!live){dialog.close();return;}
+      // If the task state changed between press and release (e.g. midnight auto-return),
+      // cancel this activation and let the user act explicitly on the updated button.
+      if((live.state==='hidden') !== (requested==='return')){
+        refreshAction();
+        return;
+      }
       const apply=()=>{
         const current=editableTask(id);
         if(!current){dialog.close();return;}
@@ -217,6 +228,22 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
         question:`未保存の変更を破棄して「${label}」にしますか？`,
         savedName:live.t.name,isLive:()=>editableTask(id),onResume:refreshAction,apply,discard:true
       });
+    });
+    const armPointer=e=>{
+      if(e.button!==0) return;
+      armSecondary();
+      window.addEventListener('pointerup',scheduleClearArmed,{once:true});
+      window.addEventListener('mouseup',scheduleClearArmed,{once:true});
+    };
+    secondary.addEventListener('pointerdown',armPointer);
+    secondary.addEventListener('mousedown',armPointer);
+    secondary.addEventListener('pointercancel',clearArmed);
+    secondary.addEventListener('blur',clearArmed);
+    secondary.addEventListener('keydown',e=>{
+      if((e.key===' ' || e.key==='Spacebar' || e.key==='Enter') && !e.repeat) armSecondary();
+    });
+    secondary.addEventListener('keyup',e=>{
+      if(e.key===' ' || e.key==='Spacebar' || e.key==='Enter') scheduleClearArmed();
     });
     const refreshAction=()=>{
       const current=editableTask(id);

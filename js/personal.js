@@ -63,7 +63,7 @@ const readCommittedGrowth = (() => {
     () => doc.settings.animations !== false, personal);
   // This is only a same-path *invalidation*. Re-read the actual generation
   // from IndexedDB, never accept document content from another tab's message.
-  let channel, peerChange = false, peerReplacement = false, peerRead = false, draggingRow = false, dragRefreshPending = false, published;
+  let channel, peerChange = false, peerReplacement = false, peerRead = false, draggingRow = false, dragRefreshPending = false, published, publishedRev = null;
   // Rebuilding a list during a native drag detaches the drag source. Let the
   // gesture finish first; a local drop still uses the normal generation check.
   document.addEventListener('dragstart', e => {
@@ -147,7 +147,7 @@ const readCommittedGrowth = (() => {
     publishedVisible = next.settings.showGrowth !== false;
     publishedGrowthPrefs = growthPrefs(next.settings);
     rememberEvidence();
-    feedback.load(doc); published=feedback.checkpoint(); updateDay();
+    feedback.load(doc); published=feedback.checkpoint(); publishedRev=rev; updateDay();
     // A tip-only CAS conflict can be safely merged into the newly read
     // document. Retry once; actual business edits still use the normal error.
     if(!replacesHistory && retryShownHints) {
@@ -412,7 +412,8 @@ const readCommittedGrowth = (() => {
           // Only forget acknowledged IDs represented in this exact snapshot.
           if(shownHints.size) for(const id of acknowledgedTips) shownHints.delete(id);
           feedback.settled(nextFeedback);
-          publish(nextFeedback, changed || tail !== publishedTail || visible !== publishedVisible || prefs !== publishedGrowthPrefs);
+          publish(nextFeedback, rev !== publishedRev || changed || tail !== publishedTail || visible !== publishedVisible || prefs !== publishedGrowthPrefs);
+          publishedRev = rev;
           publishedTail = tail;
           publishedVisible = visible;
           publishedGrowthPrefs = prefs;
@@ -781,7 +782,7 @@ const readCommittedGrowth = (() => {
         rememberEvidence();
         levelNotices.clear();
         quoteView.reset();
-        feedback.load(doc); publish(feedback.checkpoint(), true, true);
+        feedback.load(doc); publish(feedback.checkpoint(), true, true); publishedRev = rev;
         const hiddenDuringWrite=!doc.settings.privateMode && beforeWrite!==peerMaskEpoch;
         if(hiddenDuringWrite) doc.settings.privateMode=true;
         if(doc.settings.privateMode && !wasMasked && !hiddenDuringWrite) rememberMask();
@@ -1206,7 +1207,7 @@ const readCommittedGrowth = (() => {
       failure =
         '端末内保存を利用できません。既存データは上書きしません。 ' + e.message;
     }
-    feedback.load(doc); published=feedback.checkpoint();
+    feedback.load(doc); published=feedback.checkpoint(); publishedRev=rev;
     maskToken=readMask();
     if(maskToken) {
       if(!doc.settings.privateMode) {

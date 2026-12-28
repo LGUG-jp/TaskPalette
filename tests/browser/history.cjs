@@ -197,7 +197,7 @@ async function main() {
     await p.getByLabel('ルーチン名',{exact:true}).fill('架空の改名後ルーチン');
     await button('保存').click(); await ready();
     await p.locator('#routines .name').filter({hasText:'架空の改名後ルーチン'}).click();
-    await button('削除…').click(); await button('削除する').click(); await ready();
+    await button('削除').click(); await button('削除する').click(); await ready();
     await count(3); await show(); await assertRows(3);
     assert.ok((await rows().allInnerTexts()).some(t=>t.includes(routineName)));
     assert.ok(!(await rows().allInnerTexts()).some(t=>t.includes('改名後')));

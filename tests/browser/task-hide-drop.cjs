@@ -60,8 +60,8 @@ test('#132 drag to hidden-list preserves task identity, properties, XP and tomor
   assert.deepEqual({...afterHide,updated:original.updated},original);
   assert.equal(current.events.filter(e=>e.op==='hide'&&e.target===id).length,1);
   assert.ok(current.badgeFacts.some(f=>f.kind==='defer'));
-  await target(p).click();assert.match(await p.locator('#contents').textContent(),/架空B/);
-  await close(p);
+  assert.equal(await target(p).getAttribute('aria-expanded'),'false');
+  await target(p).click();assert.match(await p.locator('#hidden-tasks').textContent(),/架空B/);
   await p.clock.setFixedTime(new Date('2026-12-29T00:00:00+09:00'));
   await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await ready(p);
   await p.waitForFunction(()=>document.querySelectorAll('#tasks .entry').length===3);
@@ -203,7 +203,7 @@ test('#132 touch/keyboard edit-dialog alternative remains available in a narrow 
   assert.equal(await count(p),0);assert.match(await target(p).textContent(),/1件/);
   await target(p).focus();await p.keyboard.press('Enter');
   const restore=p.getByRole('button',{name:'今日に戻す',exact:true});
-  await restore.focus();await p.keyboard.press('Enter');await close(p);await ready(p);
+  await restore.focus();await p.keyboard.press('Enter');await ready(p);
   assert.equal(await task(p,'架空の代替操作').count(),1);
   assert.deepEqual(errors,[]);
 });
@@ -213,11 +213,14 @@ test('#132 duplicate names hide exactly the dragged ID and restore manually with
   await add('同名');await add('同名');
   const ids=await p.locator('#tasks .entry').evaluateAll(es=>es.map(e=>e.dataset.itemId));
   assert.notEqual(ids[0],ids[1]);
+  await target(p).click();
+  assert.equal(await target(p).getAttribute('aria-expanded'),'true');
   await hide(p,p.locator('#tasks [data-item-id="'+ids[1]+'"]'));await ready(p);
   assert.deepEqual(await p.locator('#tasks .entry').evaluateAll(es=>es.map(e=>e.dataset.itemId)),[ids[0]]);
   const s=await stored(p);assert.deepEqual(s.events.filter(e=>e.op==='hide').map(e=>e.target),[ids[1]]);
-  await target(p).click();assert.equal(await p.locator('#contents .hidden-task').getAttribute('data-item-id'),ids[1]);
-  await p.getByRole('button',{name:'今日に戻す',exact:true}).click();await close(p);await ready(p);
+  assert.equal(await target(p).getAttribute('aria-expanded'),'true');
+  assert.equal(await p.locator('#hidden-tasks .hidden-task').getAttribute('data-item-id'),ids[1]);
+  await p.getByRole('button',{name:'今日に戻す',exact:true}).click();await ready(p);
   assert.deepEqual(await p.locator('#tasks .entry').evaluateAll(es=>es.map(e=>e.dataset.itemId)),ids);
   assert.deepEqual((await stored(p)).events.filter(e=>e.op==='return').map(e=>e.target),[ids[1]]);
   assert.deepEqual(errors,[]);

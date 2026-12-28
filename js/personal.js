@@ -491,7 +491,8 @@ const readCommittedGrowth = (() => {
   function confirmEditorAction({question, savedName, isLive, apply, onResume, discard = false}) {
     const box = $('#contents'), editorTitle = $('#title').textContent;
     const editorNodes = [...box.childNodes];
-    const previousFocus = box.contains(document.activeElement) ? document.activeElement : null;
+    const header = dialog.querySelector('.editor-actions');
+    const previousFocus = dialog.contains(document.activeElement) ? document.activeElement : null;
     const scrollTop = dialog.scrollTop;
     show(question, []);
     const actions = element('div', '', 'task-actions');
@@ -500,6 +501,7 @@ const readCommittedGrowth = (() => {
       if (!isLive()) { dialog.close(); return; }
       show(editorTitle, []);
       box.replaceChildren(...editorNodes);
+      if (header) mountEditorActions(header);
       onResume?.();
       dialog.scrollTop = scrollTop;
       (previousFocus?.isConnected ? previousFocus : box.querySelector('input'))?.focus({preventScroll:true});
@@ -816,9 +818,6 @@ const readCommittedGrowth = (() => {
     quoteView.sync();badges.refresh();
     const now=new Date(), replay=validatedReplay || D.replay(doc), {states}=replay,
       items=[...doc.items].sort(order), todayRows=PaletteHistory.project(doc,D.day(now),now,replay);
-    hiddenItems = items
-      .filter((t) => t.kind === 'task' && !t.deletedAt && states.get(t.id) === 'hidden')
-      .map((t) => t.name);
     weightTheme = Number(doc.settings.theme === 'piyochiku');
     privateMode = doc.settings.privateMode;
     // A passive redraw can otherwise detach the native drag source before
@@ -861,10 +860,8 @@ const readCommittedGrowth = (() => {
         (next?.querySelector('input') || $('#add input')).focus();
       };
     }
-    feedback.syncLayout();
-    $('#hidden-list').textContent =
-      '▸ 非表示リスト ' + hiddenItems.length + '件';
     tasks.refreshHidden(items,states);
+    feedback.syncLayout();
     const noteText = textareaValue(doc.note);
     if (!composingNote && note.value !== noteText) note.value = noteText;
     syncJournal();
@@ -876,6 +873,7 @@ const readCommittedGrowth = (() => {
   modeSelect.onchange = () => {
     history.clearQuick();
     tasks.cancelDrag();routines.cancelDrag();
+    setHiddenList(0, false);
     const keepSettings = dialog.open && dialog.contains(modeSelect);
     syncModeControls();
     feedback.clear();
@@ -900,7 +898,11 @@ const readCommittedGrowth = (() => {
       modeSelect.focus();
     }
   };
-  route($('#hidden-list'), 'onclick', tasks.hidden);
+  route($('#hidden-list'), 'onclick', () => {
+    feedback.clearListAccents($('#tasks'));
+    tasks.hidden();
+    feedback.syncLayout();
+  });
   // Do not interpret the Enter accepting an IME candidate as an implicit submit.
   const quickInput = $('#add input');
   let composing = false, imeEnter = false, imeTimer;

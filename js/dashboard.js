@@ -77,6 +77,22 @@ function revealInDialog(node) {
   else if (rect.bottom > bottom) dialog.scrollTop += rect.bottom-bottom;
 }
 dialog.addEventListener('focusin',e=>revealInDialog(e.target));
+// Keep the editor's submit button separate from the native close form.
+// show() detaches the group as a unit so a cancelled confirmation can reuse it.
+function mountEditorActions(actions) {
+  dialog.querySelector('.line form[method="dialog"]').before(actions);
+}
+function editorActions(form, save, remove, secondary) {
+  const actions = element('div', '', 'dialog-action editor-actions');
+  form.id ||= 'item-editor';
+  save.setAttribute('form', form.id);
+  remove.classList.add('task-danger');
+  remove.prepend($('#delete-icon').content.firstElementChild.cloneNode(true));
+  if (secondary) actions.append(secondary);
+  actions.append(remove, save);
+  mountEditorActions(actions);
+  return actions;
+}
 function show(title, lines) {
   dialog.querySelectorAll('.line .dialog-action').forEach(node => node.remove());
   $('#title').textContent = title;
@@ -254,6 +270,14 @@ $('#mode-exit').onclick = () => {
   modeSelect.dispatchEvent(new Event('change'));
   $('#guide').focus(); // The shortcut itself is no longer visible.
 };
+function setHiddenList(count, expanded) {
+  const toggle = $('#hidden-list'), panel = $('#hidden-tasks');
+  toggle.textContent = (expanded ? '▾' : '▸') + ' 非表示リスト ' + count + '件';
+  toggle.setAttribute('aria-expanded', String(expanded));
+  panel.hidden = !expanded;
+  if (!expanded) panel.replaceChildren();
+  return panel;
+}
 function reset() {
   const mode = modeSelect.selectedIndex;
   if (modeSelect.value === 'personal') return;
@@ -262,7 +286,7 @@ function reset() {
   historyItems = sample(['資料を送付','電話を折り返す','会議室を予約','アンケート集計','通知文を作成','日程調整','メール返信','書類を整理']);
   hiddenItems = sample(['机の配置を考える','カタログを取り寄せる']);
   waitingItems = sample(['書類の整理　毎週金曜','実績集計　月末']);
-  $('#hidden-list').textContent = '▸　非表示リスト　'+hiddenItems.length+'件';
+  setHiddenList(hiddenItems.length, false);
   $('#waiting').textContent = '▸　待機中　'+waitingItems.length+'件';
   $('#tasks').replaceChildren();
   $('#routines').replaceChildren();
@@ -306,7 +330,13 @@ $('#new-routine').onclick = () => {
 $('#privacy').onclick = () => { privateMode = !privateMode; if (privateMode) $('#contents').replaceChildren(); drawPlans(); };
 $('#all').onclick = showAllPlans;
 $('#history').onclick = () => show('今日の完了',historyItems);
-$('#hidden-list').onclick = () => show('非表示リスト',hiddenItems);
+$('#hidden-list').onclick = () => {
+  const panel = setHiddenList(hiddenItems.length, $('#hidden-tasks').hidden);
+  if (!panel.hidden) {
+    for (const name of hiddenItems) panel.append(element('p', name));
+    if (!hiddenItems.length) panel.textContent = '非表示のタスクはありません。';
+  }
+};
 $('#waiting').onclick = () => show('待機中',waitingItems);
 $('#guide').onclick = () => {
   show('表示設定',[]);

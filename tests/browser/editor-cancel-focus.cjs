@@ -66,7 +66,7 @@ test('#66 task deletion cancel retains every edited field until Save', () => wit
     await p.locator('.task-choice[aria-pressed=true]').allTextContents()];
   const expected = ['架空のタスク（変更）', '2027-03-02', ['回答待ち', 'ヘビー']];
   for (let i = 0; i < 2; i++) {
-    await click('削除…'); await click('キャンセル');
+    await click('削除'); await click('キャンセル');
     assert.deepEqual(await draft(), expected, 'cancel must only cancel deletion');
     assert.deepEqual(await saved(), before, 'cancel must not persist draft or record an action');
   }
@@ -74,7 +74,7 @@ test('#66 task deletion cancel retains every edited field until Save', () => wit
   const entry = JSON.parse((await saved()).json).items.find(t => t.id === id);
   assert.deepEqual([entry.name, entry.due, entry.progress, entry.weight], [expected[0], expected[1], 3, 2]);
   await row.locator('.name').click(); await field('タスク名').fill('保存しない別名');
-  await click('削除…'); await click('削除する'); await stable();
+  await click('削除'); await click('削除する'); await stable();
   assert.equal(await row.count(), 0);
   const removed = JSON.parse((await saved()).json).items.find(t => t.id === id);
   assert.ok(removed.deletedAt); assert.equal(removed.name, expected[0]);
@@ -93,14 +93,14 @@ test('#66 routine deletion cancel retains schedule and holiday draft without wri
     await field('祝日').isChecked(), await p.locator('.routine-editor .preview').innerText()];
   const expected = await draft();
   assert.deepEqual(expected.slice(0, 6), ['架空の月末ルーチン', 'monthly', 'last', 'after', false, true]);
-  await click('削除…'); await click('キャンセル');
+  await click('削除'); await click('キャンセル');
   assert.deepEqual(await draft(), expected); assert.deepEqual(await saved(), before);
   await click('保存'); await stable(); await p.reload(); await stable();
   const entry = JSON.parse((await saved()).json).items.find(t => t.id === id);
   assert.deepEqual([entry.name, entry.frequency, entry.monthDay, entry.holidayMode, entry.weekend, entry.holidays], expected.slice(0, 6));
   await p.locator('#waiting').click();
   await p.locator('#routine-waiting .name').filter({ hasText: expected[0] }).click();
-  await field('ルーチン名').fill('保存しない別名'); await click('削除…'); await click('削除する'); await stable();
+  await field('ルーチン名').fill('保存しない別名'); await click('削除'); await click('削除する'); await stable();
   assert.equal(await p.locator('#routine-waiting .name').count(), 0);
   const removed = JSON.parse((await saved()).json).items.find(t => t.id === id);
   assert.ok(removed.deletedAt); assert.equal(removed.name, expected[0]);
@@ -118,7 +118,7 @@ test('#95 Escape cancels only deletion and restores the editor and its focused c
     await field('メモ（任意）').fill('架空の編集中メモ');
     if (name === 'ルーチン名') await field('周期').selectOption('monthly');
     else await field('締め切り（任意）').fill('2027-03-02');
-    const deleteButton = modal.getByRole('button', { name: '削除…', exact: true });
+    const deleteButton = modal.getByRole('button', { name: '削除', exact: true });
     for (let i = 0; i < 2; i++) {
       await deleteButton.click();
       assert.ok(await modal.getByRole('button', {name:'キャンセル',exact:true}).evaluate(e=>e===document.activeElement));
@@ -146,7 +146,7 @@ test('#66 a waiting routine released during delete confirmation resumes with cur
   await p.locator('#routine-waiting .name').click();
   await field('ルーチン名').fill('未保存の編集');
   assert.ok(await modal.getByRole('button', { name: '今すぐ復活', exact: true }).isVisible());
-  await click('削除…'); await p.clock.fastForward(60010);
+  await click('削除'); await p.clock.fastForward(60010);
   await click('キャンセル');
   assert.equal(await field('ルーチン名').inputValue(), '未保存の編集');
   assert.match(await p.locator('.routine-editor .preview').innerText(), /^やること/);
@@ -231,8 +231,8 @@ test('#82 item notes: Unicode boundary, error visible beside input, no-op, cance
   const body='先頭  \n<script>alert(1)</script>\nhttps://example.invalid/\n'+ '🐣'.repeat(40);
   const value5000='🐣'.repeat(5000);
   const cases=[
-    ['#tasks .name','タスク名','削除…'],
-    ['#routines .name','ルーチン名','削除…'],
+    ['#tasks .name','タスク名','削除'],
+    ['#routines .name','ルーチン名','削除'],
     ['#plans .name','予定名','削除'],
   ];
   for(const [row,name,del] of cases){
@@ -580,3 +580,71 @@ test('#121 revival uses one instant and a rejected model action keeps the draft'
   assert.equal(await field('メモ（任意）').inputValue(),'下書き');
   assert.deepEqual(await saved(),before);
 }));
+
+test('#135 header actions fit, survive confirmation and submit only the editor', () =>
+  withPage(async ({ p, modal, field, click, stable, addTask, addRoutine }) => {
+    await addTask('架空のタスク');
+    await addRoutine('架空のルーチン');
+    await p.locator('#new-countdown').click();
+    await field('予定名').fill('架空の予定');
+    await click('予定を追加'); await stable();
+    for (const [list, name, secondary] of [
+      ['#tasks', 'タスク名', '今日はしない'],
+      ['#routines', 'ルーチン名', '今回はしない'],
+      ['#plans', '予定名', null],
+    ]) {
+      await p.locator(list + ' .name').first().click();
+      const expected = [...(secondary ? [secondary] : []), '削除', '保存', '閉じる'];
+      const header = modal.locator('.line button');
+      const remove = modal.getByRole('button', { name: '削除', exact: true });
+      for (const [width, height] of [[1920, 1080], [420, 450], [320, 450]]) {
+        await p.setViewportSize({ width, height });
+        assert.deepEqual(await header.allTextContents(), expected);
+        assert.equal(await remove.locator('svg[aria-hidden=true]').count(), 1);
+        assert.ok(await modal.evaluate(d => {
+          const buttons = [...d.querySelectorAll('.line button')];
+          const rects = buttons.map(b => b.getBoundingClientRect());
+          const box = d.getBoundingClientRect(), mask = d.querySelector('.hide-screen').getBoundingClientRect();
+          const separated = (a,b) => a.bottom <= b.top || b.bottom <= a.top || a.right < b.left || b.right < a.left;
+          const oneLine = rects.every(r => Math.abs(r.top - rects[0].top) < 2);
+          return (innerWidth < 640 || oneLine) && d.scrollWidth <= d.clientWidth
+            && buttons.at(-2).form === d.querySelector('#contents form')
+            && buttons.at(-1).form.method === 'dialog' && d.querySelector('.line .task-danger')
+            && rects.every((r,i) => r.left >= box.left && r.right <= box.right && r.top >= box.top
+              && r.bottom <= box.bottom && separated(r,mask) && (!i || separated(rects[i-1],r)));
+        }), list + ' at ' + width);
+        await remove.click();
+        assert.deepEqual(await header.allTextContents(), ['閉じる']);
+        await p.keyboard.press('Escape');
+        assert.ok(await remove.evaluate(b => b === document.activeElement));
+      }
+      await field(name).fill(name + '更新');
+      await field(name).press('Enter'); await stable();
+      assert.equal(await modal.count(), 0);
+      assert.ok((await p.locator(list + ' .name').first().textContent()).includes(name + '更新'));
+    }
+  }));
+
+test('#135 long hidden names scroll inside the card and return by ID without losing focus', () =>
+  withPage(async ({ p, addTask, click, stable }) => {
+    const long = '架空の長いタスク' + 'a'.repeat(110);
+    for (let i = 0; i < 3; i++) await addTask(long);
+    const ids = await p.locator('#tasks .entry').evaluateAll(rows => rows.map(row => row.dataset.itemId));
+    await p.setViewportSize({width:320, height:568});
+    const toggle = p.locator('#hidden-list'), panel = p.locator('#hidden-tasks');
+    const card = p.locator('.panel').first();
+    const size = () => card.evaluate(n => [n.offsetWidth,n.offsetHeight]);
+    const before = await size();
+    await toggle.click();
+    for (const id of ids) {
+      await p.locator('#tasks .entry[data-item-id="' + id + '"] .name').click();
+      await click('今日はしない'); await stable();
+    }
+    assert.deepEqual(await size(), before);
+    assert.ok(await panel.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight > n.clientHeight));
+    const rows = panel.locator('.hidden-task');
+    await rows.nth(1).locator('button').press('Enter'); await stable();
+    assert.equal(await p.locator('#tasks .entry').getAttribute('data-item-id'), ids[1]);
+    assert.deepEqual(await rows.evaluateAll(ns => ns.map(n => n.dataset.itemId)), [ids[0], ids[2]]);
+    assert.ok(await focused(rows.last().locator('button')));
+  }));

@@ -62,18 +62,8 @@ async function run(ctx) {
     await p.locator('.task-choice-field').nth(1).locator('button').allTextContents(),
     ['未設定', 'ライト', 'ミドル', 'ヘビー', '超ヘビー'],
   );
-  assert.deepEqual(
-    await p.locator('.task-editor .task-actions button').allTextContents(),
-    ['今日はしない', '削除…', '保存'],
-  );
-  for (const width of [320, 1536]) {
-    await p.setViewportSize({ width, height: 720 });
-    assert.ok(await p.locator('.task-editor .task-actions button').evaluateAll(([a, b, c]) => {
-      const [ra, rb, rc] = [a, b, c].map(el => el.getBoundingClientRect());
-      return ra.left >= 0 && rb.left > ra.right && rc.left > rb.right && rc.right <= innerWidth &&
-        Math.abs(ra.top - rb.top) < 2 && Math.abs(ra.top - rc.top) < 2;
-    }), 'all three actions must fit on one line at width ' + width);
-  }
+  assert.deepEqual(await p.locator('dialog .line button').allTextContents(),
+    ['今日はしない', '削除', '保存', '閉じる']);
   await p.getByLabel('締め切り（任意）').fill('2028-02-29');
   await p.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal(await row.evaluate(r => r.querySelector('.task-progress')?.nextElementSibling === r.querySelector('.task-weight')), true);
@@ -110,7 +100,7 @@ async function run(ctx) {
   assert.equal(await counts(), 0);
   await p.locator('#hidden-list').click();
   await p.getByRole('button', { name: '今日に戻す' }).click();
-  await close();
+  await p.locator('#hidden-list').click();
   assert.equal(await counts(), 1);
   assert.match(await row.locator('.task-progress').getAttribute('title'), /回答待ち/);
   await row.locator('input').click();
@@ -122,7 +112,7 @@ async function run(ctx) {
   await close();
   assert.equal(await counts(), 1);
   await row.locator('.name').click();
-  await p.getByRole('button', { name: '削除…' }).click();
+  await p.getByRole('button', { name: '削除' }).click();
   assert.ok(await p.locator('#contents .task-actions button').evaluateAll(([a, b]) => b.getBoundingClientRect().left - a.getBoundingClientRect().right > 0));
   await p.getByRole('button', { name: 'キャンセル' }).click();
   await close();
@@ -218,7 +208,7 @@ async function run(ctx) {
   assert.equal(await counts(), 105);
   assert.equal(await p.locator('#tasks .entry').last().getAttribute('data-item-id'), first);
   await row.locator('.name').click();
-  await p.getByRole('button', { name: '削除…' }).click();
+  await p.getByRole('button', { name: '削除' }).click();
   await p.getByRole('button', { name: '削除する' }).click();
   assert.equal(await counts(), 104);
   assert.equal(await p.locator('output').innerText(), '0');
@@ -510,22 +500,32 @@ async function hiddenListRollover(ctx) {
   await p.getByLabel('締め切り（任意）').fill('2026-12-31');
   await p.locator('.task-save').click();await ready();
   const guide='今日だけ非表示にしています。明日、一覧に戻ります。締め切りは変わりません。';
+  const toggle=p.locator('#hidden-list'), panel=p.locator('#hidden-tasks');
+  assert.equal(await toggle.getAttribute('aria-controls'),'hidden-tasks');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  await toggle.press('Space');
+  assert.equal(await panel.innerText(),'非表示のタスクはありません。');
+  await toggle.press('Enter');
+  assert.ok(await panel.isHidden());
   for(const wake of ['manual','timer','pageshow']){
     for(const name of names){
       await p.getByRole('button',{name,exact:true}).click();
       await p.getByRole('button',{name:'今日はしない',exact:true}).click();await ready();
     }
-    await p.locator('#hidden-list').click();
-    const modal=p.locator('dialog[open]'), returns=modal.getByRole('button',{name:'今日に戻す',exact:true});
+    await toggle.press('Enter');
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    assert.match(await toggle.innerText(),/▾.*2件/);
+    const returns=panel.getByRole('button',{name:'今日に戻す',exact:true});
     assert.equal(await returns.count(),2);
-    assert.equal(await modal.getByText(guide,{exact:true}).count(),1);
-    assert.ok((await modal.innerText()).indexOf(guide)<(await modal.innerText()).indexOf(names[0]));
+    assert.equal(await panel.getByText(guide,{exact:true}).count(),1);
+    assert.ok((await panel.innerText()).indexOf(guide)<(await panel.innerText()).indexOf(names[0]));
     await returns.last().focus();
     await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
     assert.ok(await returns.last().evaluate(e=>e===document.activeElement));
     if(wake==='manual'){
       await returns.first().click();await ready();
-      assert.equal(await modal.getByText(guide,{exact:true}).count(),1);
+      assert.equal(await panel.getByText(guide,{exact:true}).count(),1);
       await returns.click();
     }else if(wake==='timer') await p.clock.fastForward(60100);
     else{
@@ -535,13 +535,13 @@ async function hiddenListRollover(ctx) {
     await ready();
     assert.deepEqual(await p.locator('#tasks .name').allInnerTexts(),names);
     assert.match(await p.locator('#hidden-list').innerText(),/0件/);
-    assert.equal(await modal.count(),1);
-    assert.equal(await returns.count(),0,'returned tasks must not remain in the open dialog');
-    assert.match(await modal.innerText(),/非表示のタスクはありません。/);
-    assert.equal(await modal.getByText(guide,{exact:true}).count(),0);
+    assert.ok(await panel.isVisible());
+    assert.equal(await returns.count(),0,'returned tasks must not remain in the expanded list');
+    assert.match(await panel.innerText(),/非表示のタスクはありません。/);
+    assert.equal(await panel.getByText(guide,{exact:true}).count(),0);
     assert.deepEqual(await p.locator('#tasks .badge').allTextContents(),
       [{manual:'本日まで',timer:'1日超過',pageshow:'2日超過'}[wake]]);
-    assert.ok(await modal.getByRole('button',{name:'閉じる',exact:true}).evaluate(e=>e===document.activeElement));
+    assert.ok(await toggle.evaluate(e=>e===document.activeElement));
     await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await ready();
     const events=await p.evaluate(async()=>{
       const db=await PaletteStore.open();
@@ -549,8 +549,25 @@ async function hiddenListRollover(ctx) {
       finally{db.close();}
     });
     assert.equal(events.length,{manual:2,timer:4,pageshow:6}[wake],'each hidden task returns exactly once');
-    await modal.getByRole('button',{name:'閉じる',exact:true}).click();
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   }
+  // Switching to a sample must clear personal rows even while the list is open.
+  await p.locator('#tasks .name').first().click();
+  await p.getByRole('button',{name:'今日はしない',exact:true}).click();await ready();
+  await toggle.click();
+  assert.equal(await panel.locator('.hidden-task span').textContent(),names[0]);
+  await p.locator('#guide').click();
+  await p.locator('#mode').selectOption('many');
+  await p.locator('dialog form[method=dialog] button').click();
+  assert.equal(await panel.textContent(),'');
+  await toggle.click();
+  assert.ok(!(await panel.textContent()).includes(names[0]));
+  await p.locator('#mode-exit').click();
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  assert.equal(await panel.textContent(),'');
+  await toggle.click();
+  assert.equal(await panel.locator('.hidden-task span').textContent(),names[0]);
   await p.close();
   console.log('PASS #89/#126: explanation, deadlines, manual return, scheduled midnight and pageshow, focus, exactly-once automatic return');
 }

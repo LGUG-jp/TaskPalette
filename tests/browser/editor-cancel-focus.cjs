@@ -750,7 +750,7 @@ test('#139 midnight auto-return during hidden-task confirmation prevents duplica
     assert.equal(doc.events.filter(e => e.op === 'return').length, 1);
   }));
 
-for (const inputMode of ['space', 'pointer']) {
+for (const inputMode of ['space', 'pointer', 'touch']) {
   test('#139 pressing 今日に戻す across midnight (' + inputMode + ') never reverses into 今日はしない', () =>
     withPage(async ({ p, modal, click, saved, stable, addTask }) => {
       await p.clock.setFixedTime(new Date('2026-12-28T23:59:59+09:00'));
@@ -761,20 +761,32 @@ for (const inputMode of ['space', 'pointer']) {
       await p.locator('#hidden-tasks .hidden-task .name').click();
       const secondary = modal.locator('.line button').first();
       assert.equal(await secondary.textContent(), '今日に戻す');
+      let cdp;
       if (inputMode === 'space') {
         await secondary.focus();
         await p.keyboard.down('Space');
-      } else {
+      } else if (inputMode === 'pointer') {
         const box = await secondary.boundingBox();
         await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await p.mouse.down();
+      } else {
+        const box = await secondary.boundingBox();
+        cdp = await p.context().newCDPSession(p);
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }],
+        });
       }
       await p.clock.setFixedTime(new Date('2026-12-29T00:00:00+09:00'));
       await p.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await stable();
       assert.equal(await secondary.textContent(), '今日はしない');
       if (inputMode === 'space') await p.keyboard.up('Space');
-      else await p.mouse.up();
+      else if (inputMode === 'pointer') await p.mouse.up();
+      else {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      }
       await stable();
       // Activation started as 今日に戻す must be cancelled rather than running 今日はしない.
       assert.equal(await modal.count(), 1);

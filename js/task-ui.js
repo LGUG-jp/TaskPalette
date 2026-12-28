@@ -185,7 +185,7 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
     };
     let secondaryOp, armedOp=null, armResetTimer;
     const clearArmed=()=>{ clearTimeout(armResetTimer); armedOp=null; };
-    const scheduleClearArmed=()=>{ clearTimeout(armResetTimer); armResetTimer=setTimeout(()=>{ armedOp=null; },0); };
+    const scheduleClearArmed=(delay=0)=>{ clearTimeout(armResetTimer); armResetTimer=setTimeout(()=>{ armedOp=null; },delay); };
     const armSecondary=()=>{ clearTimeout(armResetTimer); armedOp=secondaryOp; };
     const secondary=button('',()=>{
       const requested=armedOp ?? secondaryOp;
@@ -229,14 +229,34 @@ function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag})
         savedName:live.t.name,isLive:()=>editableTask(id),onResume:refreshAction,apply,discard:true
       });
     });
-    const armPointer=e=>{
-      if(e.button!==0) return;
-      armSecondary();
-      window.addEventListener('pointerup',scheduleClearArmed,{once:true});
-      window.addEventListener('mouseup',scheduleClearArmed,{once:true});
-    };
-    secondary.addEventListener('pointerdown',armPointer);
-    secondary.addEventListener('mousedown',armPointer);
+    if('PointerEvent' in window){
+      secondary.addEventListener('pointerdown',e=>{
+        if(e.button!==0) return;
+        armSecondary();
+        const pid=e.pointerId;
+        const onUp=up=>{
+          if(up.pointerId!==pid) return;
+          window.removeEventListener('pointerup',onUp);
+          window.removeEventListener('pointercancel',onCancel);
+          if(!secondary.contains(up.target)) clearArmed();
+          else scheduleClearArmed(up.pointerType==='mouse'?0:400);
+        };
+        const onCancel=cancel=>{
+          if(cancel.pointerId!==pid) return;
+          window.removeEventListener('pointerup',onUp);
+          window.removeEventListener('pointercancel',onCancel);
+          clearArmed();
+        };
+        window.addEventListener('pointerup',onUp);
+        window.addEventListener('pointercancel',onCancel);
+      });
+    } else {
+      secondary.addEventListener('mousedown',e=>{
+        if(e.button!==0) return;
+        armSecondary();
+        window.addEventListener('mouseup',()=>scheduleClearArmed(0),{once:true});
+      });
+    }
     secondary.addEventListener('pointercancel',clearArmed);
     secondary.addEventListener('blur',clearArmed);
     secondary.addEventListener('keydown',e=>{

@@ -697,7 +697,7 @@ async function storageDialogUx(url, errors) {
         await bDeleteBtn.focus();
         // 1. Rename a hidden task in tab A (no new event).
         await a.locator('#hidden-tasks .hidden-task .name').filter({ hasText: '架空変更前' }).click();
-        await a.getByLabel('タスク名', { exact: true }).fill('架空変更後');
+        await a.locator('dialog[open]').getByLabel('タスク名', { exact: true }).fill('架空変更後');
         await a.getByRole('button', { name: '保存', exact: true }).click();
         await stable(a);
         await b.waitForFunction(() =>
@@ -722,7 +722,7 @@ async function storageDialogUx(url, errors) {
           PaletteStore.write = async () => { throw new Error('disk full'); };
         });
         await a.locator('#hidden-tasks .hidden-task .name').click();
-        await a.getByLabel('タスク名', { exact: true }).fill('保存失敗名');
+        await a.locator('dialog[open]').getByLabel('タスク名', { exact: true }).fill('保存失敗名');
         await a.getByRole('button', { name: '保存', exact: true }).click();
         await a.getByText('未保存・対処', { exact: true }).waitFor();
         await b.waitForTimeout(150);

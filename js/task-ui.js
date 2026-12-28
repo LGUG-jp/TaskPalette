@@ -1,14 +1,23 @@
 // Personal task controls. Persist changes exclusively through the #5 controller.
-function taskControls({getDoc, commit, button, confirmEditorAction}) {
-  const list = $('#tasks');
-  const focusRow = (id, selector='.name') => {
+function taskControls({getDoc, commit, button, confirmEditorAction, cancelDrag}) {
+  const list = $('#tasks'), hiddenList = $('#hidden-list');
+  const focusRow = (id, selector='.name', preventScroll=false) => {
     const row = [...list.children].find(r => r.dataset.itemId === id);
-    (row?.querySelector(selector) || $('#add input')).focus();
+    (row?.querySelector(selector) || $('#add input')).focus({preventScroll});
   };
   const finish = (id, selector) => { dialog.close(); commit(); focusRow(id, selector); };
   function activeTask(id) {
     const doc=getDoc(), t=doc.items.find(t=>t.id===id && t.kind==='task' && !t.deletedAt);
     return t && PaletteData.replay(doc).states.get(id)==='active' ? {doc,t} : null;
+  }
+  // Both the editor command and the alternate drop use the exact same event
+  // and badge fact. Re-check the live ID before touching the current document.
+  function deferTask(id) {
+    const live=activeTask(id);
+    if(!live) return false;
+    PaletteData.action(live.doc,id,'hide');
+    PaletteBadges.fact(live.doc,'defer');
+    return true;
   }
   function contents(title) {
     show(title, []);
@@ -143,10 +152,7 @@ function taskControls({getDoc, commit, button, confirmEditorAction}) {
     actions.append(button('今日はしない',()=>{
       const live=activeTask(id);
       if(!live){dialog.close();return;}
-      const defer=()=>{
-        const doc=getDoc();
-        PaletteData.action(doc,id,'hide');PaletteBadges.fact(doc,'defer');finish(id);
-      };
+      const defer=()=>{ if(deferTask(id)) finish(id); else dialog.close(); };
       const changed=name.value.trim()!==oldName || due.validity.badInput || (due.value||null)!==oldDue ||
         note.value!==oldNote || selectedProgress!==oldProgress || selectedWeight!==oldWeight;
       if(!changed) { defer();return; }
@@ -158,8 +164,13 @@ function taskControls({getDoc, commit, button, confirmEditorAction}) {
     form.append(err,actions);
     box.append(form);name.focus();
   }
+  const dropHint=element('span','ドロップで「今日はしない」','task-defer-drop-hint');
+  dropHint.setAttribute('aria-hidden','true');
   const bindGrip=listReorder(list,()=>PaletteTasks.active(getDoc()),(id,pos)=>{
     if(PaletteTasks.move(getDoc(),id,pos)){PaletteBadges.fact(getDoc(),'move');commit();focusRow(id,'.task-grip');}
+  },{
+    target:hiddenList, hint:dropHint, onCancel:cancelDrag,
+    onAlternateDrop(id){ if(deferTask(id)){commit();focusRow(id,'.name',true);} }
   });
   function shift(t,step) {
     const rows=PaletteTasks.active(getDoc()), i=rows.findIndex(x=>x.id===t.id);
@@ -184,6 +195,7 @@ function taskControls({getDoc, commit, button, confirmEditorAction}) {
       box.append(element('p',t.name,'task-dialog-name'),actions);
     },'task-grip');
     grip.textContent='⠿';grip.draggable=true;
+    grip.title+='／非表示リストへドロップで今日はしない';
     grip.onkeydown=e=>{
       if(!['ArrowUp','ArrowDown'].includes(e.key)) return;
       e.preventDefault();shift(t,e.key==='ArrowUp'?-1:1);
@@ -223,5 +235,5 @@ function taskControls({getDoc, commit, button, confirmEditorAction}) {
     const panel=element('div');panel.dataset.taskHiddenList='';box.append(panel);
     refreshHidden([...doc.items].sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id)),states);
   }
-  return {decorate,hidden,refreshHidden};
+  return {decorate,hidden,refreshHidden,cancelDrag:bindGrip.cancel,invalidateDrag:bindGrip.invalidate};
 }

@@ -156,6 +156,19 @@ async function scenario(p,kind){
   await p.locator('.note textarea').fill('架空の付箋 '+kind+'\n2行目');
   await p.locator('#storage').click();await close(p);await ready(p);
   for(let i=1;i<=12;i++) await add(p,'架空のタスク '+i);
+  // #132: exercise the packaged alternate drop handler in both independent
+  // contexts. The dedicated browser QA also covers the actual native gesture.
+  const newest=p.locator('#tasks .entry').filter({has:p.getByRole('button',{name:'架空のタスク 12',exact:true})});
+  const newestId=await newest.getAttribute('data-item-id');
+  await newest.locator('.task-grip').evaluate(grip=>{
+    const d=new DataTransfer(), target=document.querySelector('#hidden-list');
+    grip.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:d}));
+    target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:d}));
+    target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}));
+  });
+  await ready(p);assert.equal(await newest.count(),0);assert.match(await p.locator('#hidden-list').textContent(),/1件/);
+  await p.locator('#hidden-list').click();await button(p,'今日に戻す').click();await close(p);await ready(p);
+  assert.equal(await newest.getAttribute('data-item-id'),newestId);
   const first=p.locator('#tasks .entry').filter({has:p.getByRole('button',{name:'架空のタスク 1',exact:true})});
   const firstId=await first.getAttribute('data-item-id');
   await first.locator('.name').click();

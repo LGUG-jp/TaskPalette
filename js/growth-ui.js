@@ -305,8 +305,12 @@ function levelNoticeControls({enabled,motion,blocking=()=>false,onShown=()=>{},r
   document.addEventListener('input',e=>{if(typing(e)){editing=e.target;idleUntil=performance.now()+900;if(pending||active)sync();}},true);
   document.addEventListener('focusout',e=>{if(editing===e.target)editing=null;if(typing(e))composing=false;if(active||pending)queueMicrotask(sync);},true);
   window.addEventListener('blur',()=>{composing=false;dragging=false;leavePointer();if(active||pending)sync();});
-  document.addEventListener('dragstart',()=>{dragging=true;if(active)sync();},true);
-  for(const event of ['dragend','drop'])document.addEventListener(event,()=>{dragging=false;queueMicrotask(sync);},true);
+  function finishDrag(){if(dragging){dragging=false;queueMicrotask(sync);}}
+  document.addEventListener('dragstart',e=>{
+    dragging=true;if(active)sync();
+    queueMicrotask(()=>{if(e.defaultPrevented)finishDrag();});
+  },true);
+  for(const event of ['dragend','drop'])document.addEventListener(event,finishDrag,true);
   document.addEventListener('click',()=>{if(active||pending)queueMicrotask(sync);},true);
   document.addEventListener('close',()=>queueMicrotask(sync),true);
   new MutationObserver(records=>{
@@ -326,5 +330,5 @@ function levelNoticeControls({enabled,motion,blocking=()=>false,onShown=()=>{},r
     sync();
   });
   reduced.addEventListener('change',sync);
-  return {enqueue,clear,clearHints,sync};
+  return {enqueue,clear,clearHints,sync,finishDrag};
 }

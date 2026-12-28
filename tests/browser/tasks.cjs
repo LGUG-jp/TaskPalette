@@ -148,7 +148,7 @@ async function run(ctx) {
   });
   async function visibleAdded() {
     assert.ok(await p.locator('#tasks').evaluate(list=>{
-      const area=list.getBoundingClientRect(), row=list.lastElementChild.getBoundingClientRect();
+      const area=list.getBoundingClientRect(), row=list.firstElementChild.getBoundingClientRect();
       return row.top>=area.top-1 && row.bottom<=area.bottom+1;
     }), 'the newly added row is visible without manually scrolling');
     assert.ok(await p.locator('#add input').evaluate(e=>e===document.activeElement));
@@ -158,9 +158,9 @@ async function run(ctx) {
   await p.locator('#guide').click();
   await p.getByRole('checkbox',{name:'達成演出を表示する',exact:true}).uncheck();
   await close();await saved();
-  // Starting from the top with a long list: verify reduced animation settings
+  // Starting from the bottom with a long list: verify reduced animation settings
   // and that only the task list scrolls.
-  await p.locator('#tasks').evaluate(list=>list.scrollTop=0);
+  await p.locator('#tasks').evaluate(list=>list.scrollTop=list.scrollHeight);
   await p.locator('#add input').focus();
   const otherScroll=()=>p.evaluate(()=>[window.scrollX,window.scrollY,...Array.from(document.querySelectorAll('.list:not(#tasks), .note textarea, #plans'),e=>e.scrollTop)]);
   const beforeScroll=await otherScroll();
@@ -209,7 +209,7 @@ async function run(ctx) {
   await p.locator('#storage').click();
   const content = await exportJSON(p);
   const props = JSON.parse(content.toString('utf8'));
-  const t = props.items.find(v => v.id === first);
+  const t = props.items.find(v => v.id === last);
   assert.deepEqual([t.priority, t.progress, t.weight, t.due], [1, 3, 2, '2028-02-29']);
   await p.getByLabel('ロードするデータ(JSON)を選択').setInputFiles(jsonFile('test.json', content));
   await p.getByRole('button', { name: '全件を置き換える' }).click();
@@ -248,7 +248,7 @@ async function run(ctx) {
   await p.evaluate(() => { PaletteStore.write = async () => { throw new DOMException('quota', 'QuotaExceededError'); }; });
   await add('未保存の入力');
   await p.getByText('未保存・対処', { exact: true }).waitFor();
-  assert.equal(await p.locator('#tasks .name').last().innerText(), '未保存の入力');
+  assert.equal(await p.locator('#tasks .name').first().innerText(), '未保存の入力');
   assert.deepEqual(errors, []);
   console.log('PASS file: CRUD, IME events, status/weight, hide/restore, completion/undo, 105 rows, scrolling DnD, keyboard, JSON, 2 viewports');
 }
@@ -444,7 +444,7 @@ async function taskNameLayout(ctx) {
   await p.goto(url);
   await p.locator('#welcome-start').click();
   const names=['会議資料を印刷する','市民アンケート集計結果を関係各課に送付する','照会メールに返信する','長いタスク名'.repeat(20)];
-  for(const name of names){
+  for(const name of [...names].reverse()){
     const input=p.locator('#add input');
     await input.fill(name);await input.press('Enter');
   }
@@ -498,7 +498,7 @@ async function hiddenListRollover(ctx) {
   await ready();
   if(await p.locator('#welcome-start').isVisible()) await p.locator('#welcome-start').click();
   const names=['架空の非表示A','架空の非表示B'];
-  for(const name of names){
+  for(const name of [...names].reverse()){
     const input=p.locator('#add input');await input.fill(name);await input.press('Enter');await ready();
   }
   await p.getByRole('button',{name:names[0],exact:true}).click();

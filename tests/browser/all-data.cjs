@@ -127,7 +127,7 @@ async function assertMasked(){
 }
 async function exercise(){
   await launch('source',file);
-  for(const name of [activeName,synthetic+' 後続',synthetic+' 完了A',synthetic+' 完了B',synthetic+' 保留',synthetic+' 削除']) await addTask(name);
+  for(const name of [activeName,synthetic+' 後続',synthetic+' 完了A',synthetic+' 完了B',synthetic+' 保留',synthetic+' 削除'].reverse()) await addTask(name);
   await task(activeName).locator('.name').click();
   await label('締め切り（任意）').fill('2027-02-28');await button('保存').click();
   await task(activeName).locator('.task-progress').click();await button('回答待ち').click();

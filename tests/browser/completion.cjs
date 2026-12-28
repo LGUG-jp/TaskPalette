@@ -144,7 +144,7 @@ async function main() {
     await ctx.route(/^https?:\/\//,route=>/^http:\/\/127\.0\.0\.1:\d+\/qa\/TaskPalette\//.test(route.request().url())?route.continue():route.abort());
     p=await openPage();dims=await geometry();
     await observeScenes();await staticPose('normal');await count(0);
-    for(let i=1;i<=18;i++) await add('架空タスク '+i);
+    for(let i=18;i>=1;i--) await add('架空タスク '+i);
     // Move a row with keys; drag it back and cancel a further drag.
     // The list remains interactive and geometry stable.
     const first=await row('架空タスク 1').getAttribute('data-item-id');

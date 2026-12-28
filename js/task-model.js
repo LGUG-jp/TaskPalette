@@ -9,6 +9,14 @@ const PaletteTasks = (() => {
     const {states} = D.replay(d);
     return ordered(d).filter(t=>states.get(t.id)==='active');
   }
+  function add(d,name,now=new Date()) {
+    const t=D.create(d,'task',name,now);
+    const rows=ordered(d);
+    rows.splice(rows.indexOf(t),1);
+    rows.unshift(t);
+    reindex(rows,now);
+    return t;
+  }
   function reindex(rows,now) {
     const updated=now.toISOString();
     rows.forEach((t,i)=>{if(t.order!==i){t.order=i;t.updated=updated;}});
@@ -60,6 +68,6 @@ const PaletteTasks = (() => {
     normalizeDuplicates(d,now);
     return true;
   }
-  return {DUE_MIN,DUE_MAX,validDue,active,deadline,move,remove,returnTask,resume};
+  return {DUE_MIN,DUE_MAX,validDue,active,add,deadline,move,remove,returnTask,resume};
 })();
 if(typeof module!=='undefined') module.exports=PaletteTasks;

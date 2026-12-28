@@ -952,6 +952,7 @@ const readCommittedGrowth = (() => {
       };
     }
     tasks.refreshHidden(items,states);
+    tasks.refreshEditor();
     feedback.syncLayout();
     const noteText = textareaValue(doc.note);
     if (!composingNote && note.value !== noteText) note.value = noteText;
@@ -1269,7 +1270,7 @@ const readCommittedGrowth = (() => {
       displayedDay = D.day(new Date());
       if (personal()) renderPreservingListFocus();
     }
-    if (personal()) routines.refreshPreview();
+    if (personal()) { routines.refreshPreview(); tasks.refreshEditor(); }
   }
   window.addEventListener('pagehide', () => {
     if (personal() && !composingNote) flush();

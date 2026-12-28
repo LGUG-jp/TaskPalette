@@ -197,10 +197,16 @@ dialog::backdrop { background:#26361c66 }
 dialog .task-danger { background:#fdecec; border-color:#c96d68; color:#8f241e }
 dialog .task-danger:hover:enabled { background:#f9d8d6 }
 #hidden-tasks { overflow-wrap:anywhere }
+#hidden-tasks :focus-visible { outline-offset:-2px }
 .hidden-task {
   display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;
   margin:0; padding:7px 6px; border-bottom:1px solid var(--line);
 }
+.hidden-task .name {
+  min-width:0; background:none; border:0; padding:2px 4px; border-radius:var(--control);
+  font-size:var(--body); line-height:1.35; text-align:left; white-space:normal; overflow-wrap:anywhere;
+}
+.hidden-task .name:hover { background:var(--wash) }
 .done-dot { color:#418143 }
 
 /* 周期を色と文字の双方で識別。展開時もカード自体のグリッド寸法は変えない。 */

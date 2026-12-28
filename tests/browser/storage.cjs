@@ -375,7 +375,7 @@ async function storageReview(url, errors) {
     await b.locator('#add input').focus();
     await a.getByRole('button',{name:'今日はしない',exact:true}).click();await stable(a);
     await b.waitForFunction(()=>document.querySelector('#hidden-list').textContent.includes('1件'));
-    assert.equal(await b.locator('#hidden-tasks .hidden-task span').textContent(),'新タイトル');
+    assert.equal(await b.locator('#hidden-tasks .hidden-task .name').textContent(),'新タイトル');
     assert.ok(await b.locator('#add input').evaluate(e=>e===document.activeElement));
     await b.evaluate(()=>{
       const write=PaletteStore.write;

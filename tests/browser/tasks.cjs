@@ -555,7 +555,7 @@ async function hiddenListRollover(ctx) {
   await p.locator('#tasks .name').first().click();
   await p.getByRole('button',{name:'今日はしない',exact:true}).click();await ready();
   await toggle.click();
-  assert.equal(await panel.locator('.hidden-task span').textContent(),names[0]);
+  assert.equal(await panel.locator('.hidden-task .name').textContent(),names[0]);
   await p.locator('#guide').click();
   await p.locator('#mode').selectOption('many');
   await p.locator('dialog form[method=dialog] button').click();
@@ -566,7 +566,7 @@ async function hiddenListRollover(ctx) {
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   assert.equal(await panel.textContent(),'');
   await toggle.click();
-  assert.equal(await panel.locator('.hidden-task span').textContent(),names[0]);
+  assert.equal(await panel.locator('.hidden-task .name').textContent(),names[0]);
   await p.close();
   console.log('PASS #89/#126: explanation, deadlines, manual return, scheduled midnight and pageshow, focus, exactly-once automatic return');
 }

@@ -45,9 +45,13 @@ const PaletteTasks = (() => {
   }
   // Tombstones keep register/complete/undo references valid and never count as completions.
   function remove(d,t,now=new Date()) {
-    D.action(d,t.id,'hide',now);
+    if(!t || t.kind!=='task' || t.deletedAt) return false;
+    const state=D.replay(d).states.get(t.id);
+    if(state==='active') D.action(d,t.id,'hide',now);
+    else if(state!=='hidden') return false;
     t.deletedAt=now.toISOString();
     delete t.note;
+    return true;
   }
   function returnTask(d,id,now=new Date()) {
     const t=d.items.find(t=>t.id===id && t.kind==='task' && !t.deletedAt);

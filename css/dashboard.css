@@ -51,9 +51,9 @@ dialog { width:min(540px,90vw); max-height:80dvh; color:inherit; background:var(
 dialog .line { position:sticky; top:0; z-index:1; padding:14px 0; background:var(--paper) }
 /* Keep the header outside the form scrollport: native validation and Tab
    must reveal fields even when the long illustration gallery is open. */
-dialog[open]:has(.plan-form, .settings-panel) { display:flex; flex-direction:column; overflow:hidden }
-dialog:has(.plan-form, .settings-panel) > .line { flex:none }
-dialog:has(.plan-form, .settings-panel) > #contents { overflow:auto; margin-inline:-6px; padding:6px }
+dialog[open]:has(.plan-form, .settings-panel, .storage-panel) { display:flex; flex-direction:column; overflow:hidden }
+dialog:has(.plan-form, .settings-panel, .storage-panel) > .line { flex:none }
+dialog:has(.plan-form, .settings-panel, .storage-panel) > #contents { overflow:auto; margin-inline:-6px; padding:6px }
 dialog .line .dialog-action { margin-left:auto }
 dialog .line .dialog-action + form { margin-left:0 }
 .plan-submit { background:var(--olive); color:#fff; font-weight:bold }
@@ -432,3 +432,87 @@ dialog > .hide-screen {
 #mask-warning { max-width:30em; font-size:var(--small); color:var(--rust); font-weight:bold }
 #mask-warning:empty { display:none }
 .mask-content button { margin-top:6px; font-size:1rem; padding:10px 24px }
+
+/* Save / Load dialog: separate status, save, and load cards with distinct color cues. */
+.storage-panel { display:grid; gap:14px; white-space:normal; line-height:1.5; padding-bottom:4px }
+.storage-panel [hidden] { display:none }
+.storage-status {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px;
+  padding:8px 12px; border-radius:10px; border:1px solid #c5d3a8; background:#eef4e2; color:#2d461d;
+}
+.storage-status[data-state=busy] { border-color:var(--line); background:#f5f2e4; color:#4e5938 }
+.storage-status[data-state=warn] { border-color:#e2b659; background:#fff2d6; color:#6d3c09 }
+.storage-status[data-state=error] { border-color:#d98a85; background:#fdecec; color:#8f241e }
+.storage-status-text {
+  margin:0; font-size:var(--small); font-weight:600; line-height:1.45;
+  display:flex; align-items:center; gap:8px; min-width:0;
+}
+.storage-status-text::before {
+  content:""; width:9px; height:9px; border-radius:50%; flex:none; background:#4d8b46;
+}
+.storage-status[data-state=busy] .storage-status-text::before { background:#8d9468 }
+.storage-status[data-state=warn] .storage-status-text::before { background:#d47f17 }
+.storage-status[data-state=error] .storage-status-text::before { background:var(--urgent) }
+#store-retry { font-size:var(--small); padding:5px 11px; flex:none }
+.storage-section { display:grid; gap:7px; min-width:0 }
+.storage-heading {
+  margin:0; font-size:.95rem; font-weight:700; letter-spacing:.02em;
+  display:flex; align-items:center; gap:6px;
+}
+.storage-heading::before { content:""; width:4px; height:15px; border-radius:2px; flex:none }
+.storage-heading-icon { flex:none }
+.storage-section.is-save .storage-heading { color:var(--olive) }
+.storage-section.is-save .storage-heading::before { background:var(--olive) }
+.storage-section.is-load .storage-heading { color:var(--rust) }
+.storage-section.is-load .storage-heading::before { background:var(--orange) }
+.storage-card {
+  display:grid; gap:10px; padding:13px 14px;
+  background:#fffdf6; border:1px solid var(--line); border-left-width:4px; border-radius:12px;
+}
+.storage-section.is-save .storage-card { border-left-color:var(--olive) }
+.storage-section.is-load .storage-card { border-left-color:var(--orange) }
+.storage-desc { margin:0; font-size:var(--small); color:#465334; line-height:1.55 }
+.storage-alert {
+  margin:0; padding:9px 12px; border-radius:10px; font-size:var(--small); line-height:1.5; white-space:pre-wrap;
+  background:#fff2d6; border:1px solid #e2b659; color:#6d3c09;
+}
+.storage-alert[data-level=recovery], .storage-alert.is-corrupt {
+  background:#fdecec; border-color:#d98a85; color:#8f241e;
+}
+.storage-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.storage-actions button { font-size:.95rem; padding:8px 14px }
+.storage-save-btn { background:var(--olive); border-color:var(--olive); color:#fff; font-weight:700 }
+.storage-save-btn:hover:enabled { background:#526428; border-color:#526428 }
+.storage-save-btn:disabled { color:#666658; border-color:#aaa99b; background:#efeee6; font-weight:400 }
+.storage-file-box {
+  display:grid; gap:7px; padding:10px 12px;
+  border:1.5px dashed #c89d72; border-radius:10px; background:#fff9ee;
+}
+.storage-file-label { font-size:var(--small); font-weight:700; color:#6e3512; line-height:1.4 }
+#contents .storage-file-input { width:100%; margin:0; font-size:var(--small); color:#465334; cursor:pointer }
+#contents .storage-file-input::file-selector-button {
+  margin-right:10px; padding:6px 12px; border:1.5px solid #b77546; border-radius:var(--control);
+  background:#fffdf6; color:#74370d; font:inherit; font-weight:600; cursor:pointer;
+}
+#contents .storage-file-input:hover:not(:disabled)::file-selector-button { background:var(--wash) }
+#contents .storage-file-input:disabled { cursor:not-allowed; opacity:.75 }
+#contents .storage-file-input:disabled::file-selector-button {
+  cursor:not-allowed; color:#666658; border-color:#aaa99b; background:#efeee6;
+}
+.storage-preview {
+  margin:0; padding:9px 12px; border-radius:10px; font-size:var(--small); line-height:1.55; white-space:pre-wrap;
+}
+.storage-preview:empty { display:none }
+.storage-preview[data-tone=confirm] { background:#fff2da; border:1px solid #dfb86c; color:#5b320b }
+.storage-preview[data-tone=done] { background:#eef4e2; border:1px solid #b8cc93; color:#2d461d; font-weight:600 }
+.storage-preview[data-tone=error] { background:#fdecec; border:1px solid #d98a85; color:#8f241e; font-weight:600 }
+.storage-load-btn { background:#b94a1f; border-color:#a4420b; color:#fff; font-weight:700 }
+.storage-load-btn:hover:enabled { background:#963914; border-color:#843110 }
+.storage-load-btn:disabled { color:#666658; border-color:#aaa99b; background:#efeee6; font-weight:400 }
+@media (forced-colors: active) {
+  .storage-status-text::before { background:CanvasText }
+  .storage-heading::before { background:CanvasText }
+  .storage-card, .storage-status, .storage-file-box, .storage-preview, .storage-alert { border-color:CanvasText }
+  .storage-save-btn:enabled, .storage-load-btn:enabled { forced-color-adjust:none; background:ButtonFace; color:ButtonText; border-color:ButtonText }
+}
+
